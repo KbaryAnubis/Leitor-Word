@@ -1,0 +1,6 @@
+{
+  "name": "LeitorWord 4.0",
+  "description": "Leitor, OCR local PT-BR, tradutor on-device, revisão linguística PT-BR e exportador DOCX sem perdas para Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

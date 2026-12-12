@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">LeitorWord</string>
+    <string name="app_subtitle">LeitorWord 4.0 • Android Nativo</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_home">Início</string>
+    <string name="nav_reader">Leitor</string>
+    <string name="nav_ocr">OCR</string>
+    <string name="nav_translator">Tradutor</string>
+    <string name="nav_more">Mais</string>
+
+    <!-- More sheet items -->
+    <string name="more_web_capture">Capturar site</string>
+    <string name="more_import_books">Importar livros</string>
+    <string name="more_recover_fix">Recuperar e corrigir</string>
+    <string name="more_library">Minha biblioteca</string>
+    <string name="more_export_docx">Exportar DOCX</string>
+    <string name="more_dark_moon">Dark Moon</string>
+    <string name="more_processing">Processamento</string>
+    <string name="more_settings">Configurações</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_processing_name">Processamento em segundo plano</string>
+    <string name="notif_channel_processing_desc">Progresso de OCR local, tradução PT-BR, importação em lote e exportação DOCX.</string>
+    <string name="notif_action_cancel">Cancelar</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_app_logo">Logotipo do LeitorWord 4.0</string>
+    <string name="cd_dark_moon_banner">Ilustração do modo noturno Dark Moon</string>
+    <string name="cd_navigate_back">Voltar</string>
+    <string name="cd_close_panel">Fechar painel</string>
+</resources>
