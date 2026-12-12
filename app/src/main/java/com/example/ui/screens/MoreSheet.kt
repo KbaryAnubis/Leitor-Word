@@ -63,53 +63,53 @@ fun MoreBottomSheet(
         MoreMenuItem(
             route = Routes.WEB_CAPTURE,
             title = "Capturar site",
-            subtitle = "Extrair conteúdo público visível e autorizado",
+            subtitle = "5 abas • capítulos públicos, tradução, saída, prévia e avançado",
             icon = Icons.Default.Language
         ),
         MoreMenuItem(
             route = Routes.IMPORT_BOOKS,
             title = "Importar livros",
-            subtitle = "Lote e pastas SAF: PDF, DOCX, EPUB, TXT, HTML, ZIP",
+            subtitle = "5 abas • SAF/lote/pastas, processamento, tradução, saída e prévia",
             icon = Icons.Default.FolderCopy
         ),
         MoreMenuItem(
             route = Routes.RECOVER_FIX,
             title = "Recuperar e corrigir",
-            subtitle = "Reparo conservador PT-BR e inspeção de casos duvidosos",
+            subtitle = "3 abas • livro, auditoria de casos duvidosos e comparação/snapshots",
             icon = Icons.Default.AutoFixHigh
         ),
         MoreMenuItem(
             route = Routes.LIBRARY,
             title = "Minha biblioteca",
-            subtitle = "Pesquisar, filtrar favoritos e gerenciar documentos locais",
+            subtitle = "2 abas • catálogo/capítulos, leitura e edição com snapshot",
             icon = Icons.Default.LibraryBooks
         ),
         MoreMenuItem(
             route = Routes.EXPORT_DOCX,
             title = "Exportar DOCX",
-            subtitle = "Compactação máxima sem perdas preservando tabelas e imagens",
+            subtitle = "4 abas • conteúdo, formatação, resultado OOXML e compactar arquivo",
             icon = Icons.Default.SaveAlt
         ),
         MoreMenuItem(
             route = Routes.DARK_MOON,
             title = "Dark Moon",
-            subtitle = if (darkMoonEnabled) "Ativo — ajustes OLED, brilho e conforto noturno"
-            else "Modo noturno profundo OLED e filtro de conforto visual",
+            subtitle = if (darkMoonEnabled) "7 abas + OLED ativo • pesquisa, capa PNG, capítulos, DOCX e coleções"
+            else "7 abas • estúdio editorial, capa PNG, DOCX, arquivos, coleções e OLED",
             icon = Icons.Default.NightlightRound,
             accentRed = darkMoonEnabled
         ),
         MoreMenuItem(
             route = Routes.PROCESSING,
             title = "Processamento",
-            subtitle = if (activeJobsCount > 0) "$activeJobsCount tarefa(s) ativa(s) • checkpoints e fila"
-            else "Fila de tarefas, pausas, retomadas e histórico",
+            subtitle = if (activeJobsCount > 0) "5 abas • $activeJobsCount tarefa(s) ativa(s), backups e auditoria Dark Moon"
+            else "5 abas • operação, histórico, backups SHA-256, auditoria e fila",
             icon = Icons.Default.Sync,
             accentRed = activeJobsCount > 0
         ),
         MoreMenuItem(
             route = Routes.SETTINGS,
             title = "Configurações",
-            subtitle = "Backup SHA-256, permissões, modelos locais e matriz R28",
+            subtitle = "4 abas • navegador, armazenamento, ajuda e diagnóstico",
             icon = Icons.Default.Settings
         )
     )

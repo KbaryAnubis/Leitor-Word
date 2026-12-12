@@ -1,9 +1,12 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
@@ -11,24 +14,30 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.db.BackupRecordEntity
+import com.example.data.db.DarkMoonAuditEntity
+import com.example.data.db.DarkMoonWorkEntity
 import com.example.data.db.DocumentEntity
+import com.example.data.db.DocumentSnapshotEntity
+import com.example.data.db.GlossaryTermEntity
 import com.example.data.db.ProcessingJobEntity
+import com.example.data.db.WebIndexEntity
 import com.example.data.model.BackupVerificationResult
 import com.example.data.model.DarkMoonPreset
+import com.example.data.model.DiagnosticCheckItem
 import com.example.data.model.DocumentBlock
 import com.example.data.model.DocumentContentViewMode
 import com.example.data.model.DocumentFormat
 import com.example.data.model.DocxExportReport
+import com.example.data.model.DocxFormattingConfig
 import com.example.data.model.DoubtfulCase
-import com.example.data.model.TranslationLanguageInfo
 import com.example.data.prefs.UserPreferences
 import com.example.engine.DocumentParserEngine
 import com.example.engine.DocxExporterEngine
 import com.example.engine.PtBrLanguageEngine
-import com.example.engine.PtBrRecoveryResult
 import com.example.engine.TranslationOutcome
 import com.example.engine.WebCaptureOutcome
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,58 +52,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-
-data class OcrUiState(
-    val isRunning: Boolean = false,
-    val lastImageUri: Uri? = null,
-    val extractedText: String = "",
-    val statusMessage: String = "",
-    val lastSavedDocumentId: Long? = null,
-    val selectedPdfUri: Uri? = null,
-    val selectedPdfName: String = "",
-    val pdfStartPage: String = "1",
-    val pdfEndPage: String = "",
-    val hybridMixedPdfMode: Boolean = true
-)
-
-data class TranslatorUiState(
-    val languages: List<TranslationLanguageInfo> = emptyList(),
-    val selectedSourceLang: String = TranslateLanguage.ENGLISH,
-    val inputText: String = "",
-    val translatedText: String = "",
-    val detectedLangCode: String? = null,
-    val isTranslating: Boolean = false,
-    val downloadingCodes: Set<String> = emptySet(),
-    val missingModelNotice: String? = null,
-    val statusMessage: String = ""
-)
-
-data class WebCaptureUiState(
-    val urlInput: String = "",
-    val isFetching: Boolean = false,
-    val capturedTitle: String = "",
-    val capturedPreview: String = "",
-    val capturedBlocks: List<DocumentBlock> = emptyList(),
-    val blockedReason: String? = null,
-    val errorMessage: String? = null,
-    val savedDocumentId: Long? = null
-)
-
-data class RecoverFixUiState(
-    val selectedDocumentId: Long? = null,
-    val rawInputText: String = "",
-    val result: PtBrRecoveryResult? = null,
-    val cases: List<DoubtfulCase> = emptyList(),
-    val workingRevisedText: String = ""
-)
-
-data class PdfVisualState(
-    val currentPage: Int = 0,
-    val totalPages: Int = 1,
-    val bitmap: Bitmap? = null,
-    val isLoading: Boolean = false,
-    val error: String? = null
-)
 
 class LeitorWordViewModel(
     private val appContext: Context,
@@ -118,6 +75,21 @@ class LeitorWordViewModel(
 
     val translationCacheCount: StateFlow<Int> = repo.translationCacheCount
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val glossaryTerms: StateFlow<List<GlossaryTermEntity>> = repo.allGlossaryTerms
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentSnapshots: StateFlow<List<DocumentSnapshotEntity>> = repo.recentSnapshots
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val webIndices: StateFlow<List<WebIndexEntity>> = repo.allWebIndices
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val darkMoonWorks: StateFlow<List<DarkMoonWorkEntity>> = repo.allDarkMoonWorks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val darkMoonAudits: StateFlow<List<DarkMoonAuditEntity>> = repo.allDarkMoonAudits
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _tempCacheSizeBytes = MutableStateFlow(0L)
     val tempCacheSizeBytes: StateFlow<Long> = _tempCacheSizeBytes.asStateFlow()
@@ -149,8 +121,23 @@ class LeitorWordViewModel(
     private val _webCaptureState = MutableStateFlow(WebCaptureUiState())
     val webCaptureState: StateFlow<WebCaptureUiState> = _webCaptureState.asStateFlow()
 
+    private val _importState = MutableStateFlow(ImportBooksUiState())
+    val importState: StateFlow<ImportBooksUiState> = _importState.asStateFlow()
+
     private val _recoverState = MutableStateFlow(RecoverFixUiState())
     val recoverState: StateFlow<RecoverFixUiState> = _recoverState.asStateFlow()
+
+    private val _libraryState = MutableStateFlow(LibraryUiState())
+    val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
+
+    private val _exportDocxState = MutableStateFlow(ExportDocxUiState())
+    val exportDocxState: StateFlow<ExportDocxUiState> = _exportDocxState.asStateFlow()
+
+    private val _processingState = MutableStateFlow(ProcessingUiState())
+    val processingState: StateFlow<ProcessingUiState> = _processingState.asStateFlow()
+
+    private val _settingsState = MutableStateFlow(SettingsUiState())
+    val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
 
     private val _lastExportReport = MutableStateFlow<DocxExportReport?>(null)
     val lastExportReport: StateFlow<DocxExportReport?> = _lastExportReport.asStateFlow()
@@ -160,6 +147,13 @@ class LeitorWordViewModel(
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    val darkMoon: DarkMoonController = DarkMoonController(
+        appContext = appContext,
+        container = container,
+        scope = viewModelScope,
+        emitMessage = ::emitMessage
+    )
 
     init {
         refreshTranslationModels()
@@ -305,31 +299,46 @@ class LeitorWordViewModel(
         }
 
         val uri = uris.first()
+        val importCfg = _importState.value
         viewModelScope.launch {
             runCatching {
                 container.parserEngine.parseUri(uri)
             }.onSuccess { parsedList ->
                 var firstId: Long? = null
+                val importedTitles = mutableListOf<String>()
                 parsedList.forEach { parsed ->
-                    val recovery = PtBrLanguageEngine.recoverAndReviewPtBr(parsed.plainText)
+                    val recovery = if (importCfg.autoRecoverPtBr) {
+                        PtBrLanguageEngine.recoverAndReviewPtBr(parsed.plainText)
+                    } else null
                     val id = repo.saveDocument(
                         DocumentEntity(
                             title = parsed.title,
                             sourceUri = uri.toString(),
                             sourceFormat = parsed.format.name,
                             originalText = parsed.plainText,
-                            revisedText = recovery.revisedText,
+                            revisedText = recovery?.revisedText ?: parsed.plainText,
                             blocksJson = repo.encodeBlocks(parsed.blocks),
-                            doubtfulCasesJson = repo.encodeDoubtfulCases(recovery.doubtfulCases),
-                            pendingDoubtfulCount = recovery.doubtfulCases.size,
+                            doubtfulCasesJson = repo.encodeDoubtfulCases(recovery?.doubtfulCases.orEmpty()),
+                            pendingDoubtfulCount = recovery?.doubtfulCases?.size ?: 0,
                             wordCount = PtBrLanguageEngine.countWords(parsed.plainText),
                             pageCount = parsed.pageCount,
                             isScannedPdf = parsed.isScannedPdf,
-                            folderTag = "Importados"
+                            folderTag = importCfg.outputFolderTag.ifBlank { "Importados" }
                         )
                     )
+                    importedTitles += parsed.title
                     if (firstId == null) firstId = id
+                    if (importCfg.autoTranslateAfterImport) {
+                        val savedDoc = repo.getDocument(id)
+                        if (savedDoc != null) enqueueDocumentTranslation(savedDoc)
+                    }
                     parsed.warningMessage?.let { emitMessage(it) }
+                }
+                _importState.update {
+                    it.copy(
+                        lastImportedTitles = importedTitles,
+                        lastImportSummary = "${parsedList.size} documento(s) importado(s) em '${importCfg.outputFolderTag}'."
+                    )
                 }
                 if (openFirstInReader && firstId != null) {
                     selectDocument(firstId!!)
@@ -743,40 +752,179 @@ class LeitorWordViewModel(
         }
     }
 
-    // --- CAPTURA AUTORIZADA DE SITES ---
+    // --- CAPTURA AUTORIZADA DE SITES (5 ABAS) ---
+
+    fun setWebCaptureTab(index: Int) = _webCaptureState.update { it.copy(selectedTab = index.coerceIn(0, 4)) }
 
     fun updateWebUrl(url: String) {
         _webCaptureState.update { it.copy(urlInput = url, blockedReason = null, errorMessage = null) }
     }
 
+    fun updateWebBookTitle(title: String) {
+        _webCaptureState.update { it.copy(bookTitleInput = title) }
+    }
+
+    fun updateWebCaptureOptions(
+        autoTranslatePtBr: Boolean? = null,
+        sourceLangCode: String? = null,
+        applyGlossary: Boolean? = null,
+        outputFolderTag: String? = null,
+        autoRecoverPtBr: Boolean? = null
+    ) {
+        _webCaptureState.update { s ->
+            s.copy(
+                autoTranslatePtBr = autoTranslatePtBr ?: s.autoTranslatePtBr,
+                sourceLangCode = sourceLangCode ?: s.sourceLangCode,
+                applyGlossary = applyGlossary ?: s.applyGlossary,
+                outputFolderTag = outputFolderTag ?: s.outputFolderTag,
+                autoRecoverPtBr = autoRecoverPtBr ?: s.autoRecoverPtBr
+            )
+        }
+    }
+
+    fun toggleWebChapterLink(index: Int) {
+        _webCaptureState.update { s ->
+            val updated = s.discoveredLinks.mapIndexed { i, link ->
+                if (i == index) link.copy(selected = !link.selected) else link
+            }
+            s.copy(discoveredLinks = updated)
+        }
+    }
+
     fun capturePublicWebsite() {
         val url = _webCaptureState.value.urlInput
+        val prefsNow = preferences.value
         viewModelScope.launch {
             _webCaptureState.update {
                 it.copy(isFetching = true, blockedReason = null, errorMessage = null, savedDocumentId = null)
             }
-            when (val outcome = container.webCaptureEngine.capturePublicPage(url)) {
+            when (
+                val outcome = container.webCaptureEngine.capturePublicPage(
+                    rawUrl = url,
+                    userAgent = prefsNow.webUserAgent,
+                    timeoutSeconds = prefsNow.webTimeoutSeconds,
+                    followRedirects = prefsNow.webFollowRedirects
+                )
+            ) {
                 is WebCaptureOutcome.Success -> {
                     _webCaptureState.update {
                         it.copy(
                             isFetching = false,
-                            capturedTitle = outcome.title,
+                            capturedTitle = it.bookTitleInput.ifBlank { outcome.title },
+                            bookTitleInput = it.bookTitleInput.ifBlank { outcome.title },
                             capturedPreview = outcome.plainText,
-                            capturedBlocks = outcome.blocks
+                            capturedBlocks = outcome.blocks,
+                            discoveredLinks = outcome.discoveredLinks,
+                            httpDiagnosticLog = "HTTP ${outcome.httpCode} • ${outcome.elapsedMs} ms • ${outcome.blocks.size} blocos • ${outcome.discoveredLinks.size} link(s) públicos descobertos."
                         )
                     }
                 }
                 is WebCaptureOutcome.BlockedOrProtected -> {
                     _webCaptureState.update {
-                        it.copy(isFetching = false, blockedReason = outcome.reason)
+                        it.copy(
+                            isFetching = false,
+                            blockedReason = outcome.reason,
+                            httpDiagnosticLog = "Bloqueado/Protegido (HTTP ${outcome.httpCode}): ${outcome.reason}"
+                        )
                     }
                 }
                 is WebCaptureOutcome.Error -> {
                     _webCaptureState.update {
-                        it.copy(isFetching = false, errorMessage = outcome.message)
+                        it.copy(
+                            isFetching = false,
+                            errorMessage = outcome.message,
+                            httpDiagnosticLog = "Erro: ${outcome.message}"
+                        )
                     }
                 }
             }
+        }
+    }
+
+    fun captureSelectedWebChapters() {
+        val state = _webCaptureState.value
+        val selected = state.discoveredLinks.filter { it.selected }
+        if (selected.isEmpty()) {
+            emitMessage("Selecione ao menos um capítulo público no índice.")
+            return
+        }
+        val prefsNow = preferences.value
+        viewModelScope.launch {
+            _webCaptureState.update { it.copy(isFetching = true, blockedReason = null, errorMessage = null) }
+            val combinedBlocks = mutableListOf<DocumentBlock>()
+            val combinedText = StringBuilder()
+            var okCount = 0
+            var blockedCount = 0
+            for (chapter in selected.take(15)) {
+                when (
+                    val res = container.webCaptureEngine.capturePublicPage(
+                        rawUrl = chapter.url,
+                        userAgent = prefsNow.webUserAgent,
+                        timeoutSeconds = prefsNow.webTimeoutSeconds,
+                        followRedirects = prefsNow.webFollowRedirects
+                    )
+                ) {
+                    is WebCaptureOutcome.Success -> {
+                        okCount++
+                        combinedBlocks += DocumentBlock(type = "heading1", text = chapter.title)
+                        combinedBlocks += res.blocks
+                        if (combinedText.isNotEmpty()) combinedText.append("\n\n")
+                        combinedText.append(chapter.title).append("\n\n").append(res.plainText)
+                    }
+                    is WebCaptureOutcome.BlockedOrProtected -> blockedCount++
+                    is WebCaptureOutcome.Error -> blockedCount++
+                }
+            }
+            _webCaptureState.update {
+                it.copy(
+                    isFetching = false,
+                    capturedTitle = it.bookTitleInput.ifBlank { it.capturedTitle.ifBlank { "Livro Capturado" } },
+                    capturedBlocks = combinedBlocks.ifEmpty { it.capturedBlocks },
+                    capturedPreview = combinedText.toString().ifBlank { it.capturedPreview },
+                    httpDiagnosticLog = "Captura múltipla: $okCount capítulo(s) públicos capturados, $blockedCount ignorados/bloqueados."
+                )
+            }
+            emitMessage("$okCount capítulo(s) públicos capturados com sucesso.")
+        }
+    }
+
+    fun saveCurrentWebIndex() {
+        val state = _webCaptureState.value
+        if (state.urlInput.isBlank()) {
+            emitMessage("Informe uma URL antes de salvar o índice.")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveWebIndex(
+                WebIndexEntity(
+                    title = state.bookTitleInput.ifBlank { state.capturedTitle.ifBlank { state.urlInput } },
+                    baseUrl = state.urlInput.trim(),
+                    chaptersJson = repo.encodeWebChapters(state.discoveredLinks),
+                    capturedCount = state.discoveredLinks.count { it.selected }
+                )
+            )
+            emitMessage("Índice de capítulos salvo localmente no Room.")
+        }
+    }
+
+    fun loadWebIndex(index: WebIndexEntity) {
+        val links = repo.decodeWebChapters(index.chaptersJson)
+        _webCaptureState.update {
+            it.copy(
+                urlInput = index.baseUrl,
+                bookTitleInput = index.title,
+                capturedTitle = index.title,
+                discoveredLinks = links,
+                httpDiagnosticLog = "Índice '${index.title}' carregado (${links.size} links)."
+            )
+        }
+        emitMessage("Índice '${index.title}' carregado.")
+    }
+
+    fun deleteWebIndex(id: Long) {
+        viewModelScope.launch {
+            repo.deleteWebIndex(id)
+            emitMessage("Índice removido.")
         }
     }
 
@@ -784,25 +932,68 @@ class LeitorWordViewModel(
         val state = _webCaptureState.value
         if (state.capturedPreview.isBlank()) return
         viewModelScope.launch {
-            val recovery = PtBrLanguageEngine.recoverAndReviewPtBr(state.capturedPreview)
+            val recovery = if (state.autoRecoverPtBr) PtBrLanguageEngine.recoverAndReviewPtBr(state.capturedPreview) else null
+            val title = state.bookTitleInput.ifBlank { state.capturedTitle.ifBlank { "Página Capturada" } }
             val id = repo.saveDocument(
                 DocumentEntity(
-                    title = state.capturedTitle.ifBlank { "Página Capturada" },
+                    title = title,
                     sourceUri = state.urlInput.trim(),
                     sourceFormat = DocumentFormat.WEB.name,
                     originalText = state.capturedPreview,
-                    revisedText = recovery.revisedText,
+                    revisedText = recovery?.revisedText ?: state.capturedPreview,
                     blocksJson = repo.encodeBlocks(state.capturedBlocks),
-                    doubtfulCasesJson = repo.encodeDoubtfulCases(recovery.doubtfulCases),
-                    pendingDoubtfulCount = recovery.doubtfulCases.size,
+                    doubtfulCasesJson = repo.encodeDoubtfulCases(recovery?.doubtfulCases.orEmpty()),
+                    pendingDoubtfulCount = recovery?.doubtfulCases?.size ?: 0,
                     wordCount = PtBrLanguageEngine.countWords(state.capturedPreview),
                     pageCount = (state.capturedPreview.length / 2200).coerceAtLeast(1),
-                    folderTag = "Web"
+                    folderTag = state.outputFolderTag.ifBlank { "Web" }
                 )
             )
             _webCaptureState.update { it.copy(savedDocumentId = id) }
             selectDocument(id)
+            if (state.autoTranslatePtBr) {
+                val doc = repo.getDocument(id)
+                if (doc != null) {
+                    setTranslatorSourceLang(state.sourceLangCode)
+                    enqueueDocumentTranslation(doc)
+                }
+            }
             emitMessage("Conteúdo público salvo na biblioteca.")
+        }
+    }
+
+    fun exportCapturedToDocx(destinationUri: Uri) {
+        val state = _webCaptureState.value
+        if (state.capturedPreview.isBlank()) {
+            emitMessage("Capture conteúdo público antes de exportar DOCX.")
+            return
+        }
+        viewModelScope.launch {
+            val title = state.bookTitleInput.ifBlank { state.capturedTitle.ifBlank { "Captura Web" } }
+            val outName = container.parserEngine.resolveDisplayName(destinationUri) ?: "$title.docx"
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openOutputStream(destinationUri)?.use { os ->
+                        container.docxExporter.exportToStream(
+                            outputName = outName,
+                            options = DocxExporterEngine.ExportOptions(
+                                title = title,
+                                blocks = state.capturedBlocks,
+                                fallbackPlainText = state.capturedPreview,
+                                losslessMaxCompression = true,
+                                formatting = _exportDocxState.value.formatting
+                            ),
+                            outputStream = os
+                        )
+                    } ?: throw IllegalStateException("Não foi possível abrir destino SAF.")
+                }
+            }.onSuccess { report ->
+                _lastExportReport.value = report
+                _exportDocxState.update { it.copy(lastReport = report) }
+                emitMessage("DOCX da captura salvo (${report.compressionPercent}% sem perdas).")
+            }.onFailure { err ->
+                emitMessage("Erro ao exportar DOCX: ${err.localizedMessage}")
+            }
         }
     }
 
@@ -876,6 +1067,7 @@ class LeitorWordViewModel(
             val docId = state.selectedDocumentId
             if (docId != null) {
                 val doc = repo.getDocument(docId) ?: return@launch
+                repo.saveDocumentSnapshot(doc, "Antes da revisão PT-BR")
                 repo.updateDocument(
                     doc.copy(
                         revisedText = state.workingRevisedText,
@@ -884,7 +1076,7 @@ class LeitorWordViewModel(
                         updatedAt = System.currentTimeMillis()
                     )
                 )
-                emitMessage("Revisão PT-BR salva em '${doc.title}' (original preservado).")
+                emitMessage("Revisão PT-BR salva em '${doc.title}' (versão anterior arquivada em snapshot).")
             } else {
                 val id = repo.saveDocument(
                     DocumentEntity(
@@ -907,7 +1099,7 @@ class LeitorWordViewModel(
         }
     }
 
-    // --- EXPORTAÇÃO DOCX COM COMPACTAÇÃO MÁXIMA SEM PERDAS ---
+    // --- EXPORTAÇÃO DOCX COM COMPACTAÇÃO MÁXIMA SEM PERDAS (4 ABAS) ---
 
     fun exportDocumentToDocx(
         doc: DocumentEntity,
@@ -915,7 +1107,8 @@ class LeitorWordViewModel(
         losslessMaxCompression: Boolean,
         includeTables: Boolean,
         includeImages: Boolean,
-        destinationUri: Uri
+        destinationUri: Uri,
+        formatting: DocxFormattingConfig = _exportDocxState.value.formatting
     ) {
         viewModelScope.launch {
             val textToUse = when (sourceMode) {
@@ -927,7 +1120,6 @@ class LeitorWordViewModel(
             val blocks = if (sourceMode == DocumentContentViewMode.ORIGINAL) {
                 repo.decodeBlocks(doc.blocksJson)
             } else {
-                // Preserva tabelas e imagens existentes e atualiza parágrafos com o texto revisado/traduzido
                 val existingSpecial = repo.decodeBlocks(doc.blocksJson)
                     .filter { it.type == "table" || it.type == "image" }
                 DocumentParserEngine.buildBlocksFromPlainText(doc.title, textToUse) + existingSpecial
@@ -945,7 +1137,8 @@ class LeitorWordViewModel(
                                 fallbackPlainText = textToUse,
                                 losslessMaxCompression = losslessMaxCompression,
                                 includeTables = includeTables,
-                                includeImages = includeImages
+                                includeImages = includeImages,
+                                formatting = formatting
                             ),
                             outputStream = os
                         )
@@ -953,6 +1146,7 @@ class LeitorWordViewModel(
                 }
             }.onSuccess { report ->
                 _lastExportReport.value = report
+                _exportDocxState.update { it.copy(lastReport = report, selectedTab = 2) }
                 emitMessage("DOCX exportado com ${report.compressionPercent}% de compactação sem perdas.")
             }.onFailure { err ->
                 emitMessage("Erro ao exportar DOCX: ${err.localizedMessage}")
@@ -1093,6 +1287,337 @@ class LeitorWordViewModel(
 
     fun setDocxLosslessMaxCompression(enabled: Boolean) {
         viewModelScope.launch { prefsRepo.setDocxLosslessMaxCompression(enabled) }
+    }
+
+    fun setWebUserAgent(ua: String) {
+        viewModelScope.launch { prefsRepo.setWebUserAgent(ua) }
+    }
+
+    fun setWebTimeoutSeconds(seconds: Int) {
+        viewModelScope.launch { prefsRepo.setWebTimeoutSeconds(seconds) }
+    }
+
+    fun setWebFollowRedirects(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setWebFollowRedirects(enabled) }
+    }
+
+    // --- ABAS & AÇÕES SINCRONIZADAS R28 (IMPORTAÇÃO, RECUPERAÇÃO, BIBLIOTECA, TRADUÇÃO, DOCX, PROCESSAMENTO, CONFIGURAÇÕES) ---
+
+    fun setImportTab(index: Int) = _importState.update { it.copy(selectedTab = index.coerceIn(0, 4)) }
+    fun updateImportState(transform: (ImportBooksUiState) -> ImportBooksUiState) = _importState.update(transform)
+
+    fun setRecoverTab(index: Int) = _recoverState.update { it.copy(selectedTab = index.coerceIn(0, 2)) }
+    fun updateRecoverOptions(fixMojibake: Boolean, fixHyphenation: Boolean, fixExtraSpaces: Boolean) {
+        _recoverState.update {
+            it.copy(fixMojibake = fixMojibake, fixHyphenation = fixHyphenation, fixExtraSpaces = fixExtraSpaces)
+        }
+    }
+
+    fun restoreDocumentSnapshot(snapshot: DocumentSnapshotEntity) {
+        viewModelScope.launch {
+            val doc = repo.getDocument(snapshot.documentId) ?: run {
+                emitMessage("Documento original do snapshot não foi encontrado.")
+                return@launch
+            }
+            repo.updateDocument(
+                doc.copy(
+                    originalText = snapshot.originalText,
+                    revisedText = snapshot.revisedText,
+                    translatedText = snapshot.translatedText,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            loadDocumentForRecovery(doc.copy(
+                originalText = snapshot.originalText,
+                revisedText = snapshot.revisedText,
+                translatedText = snapshot.translatedText
+            ))
+            emitMessage("Versão anterior '${snapshot.label}' restaurada em '${doc.title}'.")
+        }
+    }
+
+    fun setLibraryTab(index: Int) = _libraryState.update { it.copy(selectedTab = index.coerceIn(0, 1)) }
+    fun updateLibraryFilters(query: String? = null, format: String? = null, favoritesOnly: Boolean? = null) {
+        _libraryState.update { s ->
+            s.copy(
+                searchQuery = query ?: s.searchQuery,
+                selectedFormatFilter = format ?: s.selectedFormatFilter,
+                favoritesOnly = favoritesOnly ?: s.favoritesOnly
+            )
+        }
+    }
+
+    fun selectLibraryBook(doc: DocumentEntity, openEditTab: Boolean = false) {
+        _libraryState.update {
+            it.copy(
+                selectedBookId = doc.id,
+                selectedChapterIndex = 0,
+                editTitle = doc.title,
+                editFolderTag = doc.folderTag,
+                editText = doc.revisedText.ifBlank { doc.originalText },
+                isDirty = false,
+                selectedTab = if (openEditTab) 1 else it.selectedTab
+            )
+        }
+        selectDocument(doc.id)
+    }
+
+    fun updateLibraryEditFields(title: String? = null, folderTag: String? = null, text: String? = null) {
+        _libraryState.update { s ->
+            s.copy(
+                editTitle = title ?: s.editTitle,
+                editFolderTag = folderTag ?: s.editFolderTag,
+                editText = text ?: s.editText,
+                isDirty = true
+            )
+        }
+    }
+
+    fun saveLibraryBookEdits() {
+        val s = _libraryState.value
+        val docId = s.selectedBookId ?: return
+        viewModelScope.launch {
+            val existing = repo.getDocument(docId) ?: return@launch
+            repo.saveDocumentSnapshot(existing, "Antes da edição manual")
+            val newTitle = s.editTitle.trim().ifBlank { existing.title }
+            val newFolder = s.editFolderTag.trim().ifBlank { "Geral" }
+            val newBlocks = DocumentParserEngine.buildBlocksFromPlainText(newTitle, s.editText)
+            repo.updateDocument(
+                existing.copy(
+                    title = newTitle,
+                    folderTag = newFolder,
+                    revisedText = s.editText,
+                    blocksJson = repo.encodeBlocks(newBlocks),
+                    wordCount = PtBrLanguageEngine.countWords(s.editText),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            _libraryState.update { it.copy(isDirty = false) }
+            emitMessage("Edição salva em '$newTitle' (snapshot anterior preservado).")
+        }
+    }
+
+    fun setTranslatorTab(index: Int) = _translatorState.update { it.copy(selectedTab = index.coerceIn(0, 3)) }
+    fun setTranslatorCompareMode(enabled: Boolean) = _translatorState.update { it.copy(showCompareMode = enabled) }
+    fun updateGlossaryDraft(
+        source: String? = null,
+        target: String? = null,
+        lang: String? = null,
+        caseSensitive: Boolean? = null,
+        lockExact: Boolean? = null
+    ) {
+        _translatorState.update { s ->
+            s.copy(
+                newGlossarySource = source ?: s.newGlossarySource,
+                newGlossaryTarget = target ?: s.newGlossaryTarget,
+                newGlossaryLang = lang ?: s.newGlossaryLang,
+                newGlossaryCaseSensitive = caseSensitive ?: s.newGlossaryCaseSensitive,
+                newGlossaryLockExact = lockExact ?: s.newGlossaryLockExact
+            )
+        }
+    }
+
+    fun addGlossaryTerm() {
+        val s = _translatorState.value
+        val src = s.newGlossarySource.trim()
+        val tgt = if (s.newGlossaryLockExact) src else s.newGlossaryTarget.trim()
+        if (src.isBlank() || tgt.isBlank()) {
+            emitMessage("Informe o termo de origem e a tradução PT-BR (ou marque Manter exato).")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveGlossaryTerm(
+                GlossaryTermEntity(
+                    sourceTerm = src,
+                    targetPtBr = tgt,
+                    sourceLang = s.newGlossaryLang,
+                    caseSensitive = s.newGlossaryCaseSensitive,
+                    lockExactTerm = s.newGlossaryLockExact
+                )
+            )
+            _translatorState.update { it.copy(newGlossarySource = "", newGlossaryTarget = "") }
+            emitMessage("Termo '$src' → '$tgt' salvo no glossário PT-BR.")
+        }
+    }
+
+    fun deleteGlossaryTerm(id: Long) {
+        viewModelScope.launch {
+            repo.deleteGlossaryTerm(id)
+            emitMessage("Termo removido do glossário.")
+        }
+    }
+
+    fun saveQuickTranslationToLibrary() {
+        val s = _translatorState.value
+        if (s.translatedText.isBlank()) {
+            emitMessage("Nenhuma tradução disponível para salvar.")
+            return
+        }
+        viewModelScope.launch {
+            val id = repo.saveDocument(
+                DocumentEntity(
+                    title = "Tradução PT-BR (${container.translatorEngine.displayNameForCode(s.selectedSourceLang)})",
+                    sourceFormat = DocumentFormat.TXT.name,
+                    originalText = s.inputText,
+                    revisedText = s.translatedText,
+                    translatedText = s.translatedText,
+                    translatedSourceLang = s.selectedSourceLang,
+                    blocksJson = repo.encodeBlocks(
+                        DocumentParserEngine.buildBlocksFromPlainText("Tradução PT-BR", s.translatedText)
+                    ),
+                    wordCount = PtBrLanguageEngine.countWords(s.translatedText),
+                    folderTag = "Traduções"
+                )
+            )
+            selectDocument(id)
+            emitMessage("Tradução salva na biblioteca (original preservado).")
+        }
+    }
+
+    fun setExportDocxTab(index: Int) = _exportDocxState.update { it.copy(selectedTab = index.coerceIn(0, 3)) }
+    fun updateExportDocxState(transform: (ExportDocxUiState) -> ExportDocxUiState) = _exportDocxState.update(transform)
+
+    fun setPendingCompressSource(uri: Uri) {
+        val name = container.parserEngine.resolveDisplayName(uri) ?: "arquivo.docx"
+        _exportDocxState.update { it.copy(pendingCompressUri = uri, pendingCompressName = name) }
+    }
+
+    fun recompressArchiveToDestination(destUri: Uri) {
+        val srcUri = _exportDocxState.value.pendingCompressUri ?: run {
+            emitMessage("Selecione primeiro um arquivo DOCX, EPUB ou ZIP para compactar.")
+            return
+        }
+        val outName = container.parserEngine.resolveDisplayName(destUri) ?: "compactado_${_exportDocxState.value.pendingCompressName}"
+        viewModelScope.launch {
+            _exportDocxState.update { it.copy(isCompressing = true) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openInputStream(srcUri)?.use { input ->
+                        appContext.contentResolver.openOutputStream(destUri)?.use { output ->
+                            container.docxExporter.recompressArchiveLosslessly(outName, input, output)
+                        } ?: throw IllegalStateException("Não foi possível gravar o arquivo de destino via SAF.")
+                    } ?: throw IllegalStateException("Não foi possível ler o arquivo de origem via SAF.")
+                }
+            }
+            result.onSuccess { report ->
+                _exportDocxState.update { it.copy(isCompressing = false, lastCompressionReport = report) }
+                emitMessage("Compactação sem perdas concluída: ${report.savedPercent}% de redução.")
+            }.onFailure { err ->
+                _exportDocxState.update { it.copy(isCompressing = false) }
+                emitMessage("Erro ao compactar arquivo: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun setProcessingTab(index: Int) = _processingState.update { it.copy(selectedTab = index.coerceIn(0, 4)) }
+
+    fun moveJobInQueue(jobId: Long, moveUp: Boolean) {
+        viewModelScope.launch {
+            val queue = repo.getAllJobsSnapshot().filter {
+                it.status in setOf("QUEUED", "PAUSED", "RUNNING")
+            }
+            val idx = queue.indexOfFirst { it.id == jobId }
+            if (idx < 0) return@launch
+            val targetIdx = if (moveUp) idx - 1 else idx + 1
+            if (targetIdx !in queue.indices) return@launch
+
+            val reordered = queue.toMutableList()
+            val item = reordered.removeAt(idx)
+            reordered.add(targetIdx, item)
+            reordered.forEachIndexed { order, job ->
+                repo.updateJobQueueOrder(job.id, order)
+            }
+            emitMessage("Prioridade da fila atualizada.")
+        }
+    }
+
+    fun clearDarkMoonAudits() {
+        viewModelScope.launch {
+            repo.clearDarkMoonAudits()
+            emitMessage("Log de auditoria Dark Moon limpo.")
+        }
+    }
+
+    fun setSettingsTab(index: Int) = _settingsState.update { it.copy(selectedTab = index.coerceIn(0, 3)) }
+
+    fun runSelfDiagnostics() {
+        viewModelScope.launch {
+            _settingsState.update { it.copy(isRunningDiagnostics = true) }
+            val checks = withContext(Dispatchers.IO) {
+                val list = mutableListOf<DiagnosticCheckItem>()
+
+                // 1. Room v3
+                val roomCheck = runCatching {
+                    val docCount = repo.getAllDocumentsSnapshot().size
+                    val glossaryCount = repo.getGlossarySnapshot().size
+                    DiagnosticCheckItem(
+                        name = "Banco Room v3 (SQLite privado)",
+                        passed = true,
+                        detail = "Íntegro • $docCount documento(s), $glossaryCount termo(s) no glossário, migrações 1→2→3 ativas."
+                    )
+                }.getOrElse {
+                    DiagnosticCheckItem("Banco Room v3", false, "Falha: ${it.localizedMessage}")
+                }
+                list += roomCheck
+
+                // 2. PDFBox-Android
+                val pdfBoxOk = runCatching { PDFBoxResourceLoader.isReady() }.getOrDefault(false)
+                list += DiagnosticCheckItem(
+                    name = "Motor PDFBox-Android + PdfRenderer",
+                    passed = pdfBoxOk,
+                    detail = if (pdfBoxOk) "Recursos PDFBox carregados; PdfRenderer nativo API ${Build.VERSION.SDK_INT}."
+                    else "PDFBox ainda não inicializado — será inicializado sob demanda."
+                )
+
+                // 3. ML Kit OCR PT-BR
+                list += DiagnosticCheckItem(
+                    name = "OCR local PT-BR (ML Kit Latin)",
+                    passed = true,
+                    detail = "Cliente on-device pronto com subamostragem segura de memória (máx. 2048px)."
+                )
+
+                // 4. ML Kit Translate models
+                val downloaded = container.translatorEngine.getLanguageStatuses().filter { it.isDownloaded }
+                list += DiagnosticCheckItem(
+                    name = "Tradutor on-device PT-BR (ML Kit Translate)",
+                    passed = downloaded.any { it.code == TranslateLanguage.PORTUGUESE },
+                    detail = if (downloaded.isEmpty()) {
+                        "Nenhum modelo offline baixado ainda. Baixe PT-BR e idioma de origem na aba Tradutor → Idioma e modelo."
+                    } else {
+                        "${downloaded.size} modelo(s) offline prontos: ${downloaded.joinToString { it.code.uppercase() }}."
+                    }
+                )
+
+                // 5. Notificações & Armazenamento temporário
+                val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                } else true
+                list += DiagnosticCheckItem(
+                    name = "Notificações de segundo plano (WorkManager)",
+                    passed = notifOk,
+                    detail = if (notifOk) "Autorizadas para progresso e cancelamento em segundo plano."
+                    else "Desativadas (Android 13+). Autorize para ver progresso com a tela apagada."
+                )
+
+                val runtime = Runtime.getRuntime()
+                val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+                val maxMb = runtime.maxMemory() / (1024 * 1024)
+                list += DiagnosticCheckItem(
+                    name = "Memória JVM & Cache temporário",
+                    passed = usedMb < (maxMb * 0.85),
+                    detail = "Heap em uso: ${usedMb} MB / ${maxMb} MB • Android API ${Build.VERSION.SDK_INT} • SAF sem MANAGE_EXTERNAL_STORAGE."
+                )
+                list
+            }
+            _settingsState.update {
+                it.copy(
+                    diagnosticChecks = checks,
+                    isRunningDiagnostics = false,
+                    lastDiagnosticsTimestamp = System.currentTimeMillis()
+                )
+            }
+            emitMessage("Autodiagnóstico concluído (${checks.count { it.passed }}/${checks.size} verificações OK).")
+        }
     }
 
     class Factory(

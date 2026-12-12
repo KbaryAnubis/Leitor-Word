@@ -1,12 +1,17 @@
 package com.example.engine
 
+import com.example.data.model.ArchiveCompressionReport
 import com.example.data.model.DocumentBlock
 import com.example.data.model.DocxExportReport
+import com.example.data.model.DocxFormattingConfig
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
@@ -14,6 +19,8 @@ import java.util.zip.ZipOutputStream
  * - Compactação máxima sem perdas (Deflater.BEST_COMPRESSION = nível 9) quando habilitada.
  * - Preserva títulos (Heading1/Heading2), parágrafos, quebras (<w:br/>), tabulações (<w:tab/>),
  *   tabelas (<w:tbl>) e imagens embutidas (bytes originais sem recompressão com perdas).
+ * - Suporta formatação configurável (fonte, tamanho, espaçamento, margens, cor de título) e
+ *   compactador sem perdas para arquivos DOCX/EPUB/ZIP existentes.
  */
 class DocxExporterEngine {
 
@@ -23,7 +30,8 @@ class DocxExporterEngine {
         val fallbackPlainText: String,
         val losslessMaxCompression: Boolean = true,
         val includeTables: Boolean = true,
-        val includeImages: Boolean = true
+        val includeImages: Boolean = true,
+        val formatting: DocxFormattingConfig = DocxFormattingConfig()
     )
 
     fun exportToStream(
@@ -81,6 +89,17 @@ class DocxExporterEngine {
             }
         }
 
+        if (options.formatting.includeTitlePage && options.title.isNotBlank()) {
+            bodyXml.insert(0, buildParagraphXml(options.title, styleId = "Heading1") + "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
+            paragraphCounter++
+        }
+
+        val marginTwips = when (options.formatting.marginPreset.uppercase()) {
+            "ESTREITA" -> 720
+            "LARGA" -> 1800
+            else -> 1440
+        }
+
         val documentXml = """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -92,7 +111,7 @@ class DocxExporterEngine {
                 $bodyXml
                 <w:sectPr>
                   <w:pgSz w:w="11906" w:h="16838"/>
-                  <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+                  <w:pgMar w:top="$marginTwips" w:right="$marginTwips" w:bottom="$marginTwips" w:left="$marginTwips"/>
                 </w:sectPr>
               </w:body>
             </w:document>
@@ -105,7 +124,7 @@ class DocxExporterEngine {
             "[Content_Types].xml" to contentTypes.toByteArray(Charsets.UTF_8),
             "_rels/.rels" to ROOT_RELS_XML.toByteArray(Charsets.UTF_8),
             "word/_rels/document.xml.rels" to documentRels.toByteArray(Charsets.UTF_8),
-            "word/styles.xml" to STYLES_XML.toByteArray(Charsets.UTF_8),
+            "word/styles.xml" to buildStylesXml(options.formatting).toByteArray(Charsets.UTF_8),
             "word/document.xml" to documentXml.toByteArray(Charsets.UTF_8)
         )
         mediaEntries.forEach { (_, mediaName, bytes) ->
@@ -127,6 +146,8 @@ class DocxExporterEngine {
         }
 
         val compressedBytes = buffer.toByteArray()
+        val (verified, verificationNote) = verifyDocxArchive(compressedBytes)
+
         outputStream.write(compressedBytes)
         outputStream.flush()
 
@@ -137,8 +158,138 @@ class DocxExporterEngine {
             imageCount = imageCounter,
             rawBytes = rawBytesTotal,
             compressedBytes = compressedBytes.size.toLong(),
-            losslessMaxCompression = options.losslessMaxCompression
+            losslessMaxCompression = options.losslessMaxCompression,
+            verifiedOoxml = verified,
+            verificationNote = verificationNote
         )
+    }
+
+    fun verifyDocxArchive(bytes: ByteArray): Pair<Boolean, String> {
+        return runCatching {
+            val names = mutableSetOf<String>()
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    names += entry.name
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+            val required = setOf("[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml")
+            val missing = required - names
+            if (missing.isEmpty()) {
+                true to "Arquivo OOXML íntegro (${names.size} partes verificadas)."
+            } else {
+                false to "Partes ausentes no OOXML: ${missing.joinToString()}"
+            }
+        }.getOrElse { err ->
+            false to "Erro ao validar OOXML: ${err.localizedMessage}"
+        }
+    }
+
+    /**
+     * Recompacta qualquer arquivo DOCX, EPUB ou ZIP com nível máximo sem perdas (DEFLATE 9),
+     * preservando integralmente todos os arquivos internos e verificando a integridade do ZIP resultante.
+     */
+    fun recompressArchiveLosslessly(
+        outputName: String,
+        inputStream: InputStream,
+        outputStream: OutputStream
+    ): ArchiveCompressionReport {
+        val sourceBytes = inputStream.readBytes()
+        val outBuffer = ByteArrayOutputStream()
+        var entryCount = 0
+
+        ZipInputStream(ByteArrayInputStream(sourceBytes)).use { zis ->
+            ZipOutputStream(outBuffer).use { zos ->
+                zos.setLevel(Deflater.BEST_COMPRESSION)
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val safeName = entry.name
+                    if (!safeName.contains("..") && !safeName.startsWith("/")) {
+                        val entryBytes = zis.readBytes()
+                        zos.putNextEntry(ZipEntry(safeName))
+                        zos.write(entryBytes)
+                        zos.closeEntry()
+                        entryCount++
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        }
+
+        val resultBytes = outBuffer.toByteArray()
+        val valid = entryCount > 0 && runCatching {
+            ZipInputStream(ByteArrayInputStream(resultBytes)).use { zis ->
+                var count = 0
+                while (zis.nextEntry != null) {
+                    count++
+                    zis.closeEntry()
+                }
+                count == entryCount
+            }
+        }.getOrDefault(false)
+
+        outputStream.write(resultBytes)
+        outputStream.flush()
+
+        return ArchiveCompressionReport(
+            outputName = outputName,
+            originalBytes = sourceBytes.size.toLong(),
+            compressedBytes = resultBytes.size.toLong(),
+            entryCount = entryCount,
+            validArchive = valid,
+            detail = if (valid) {
+                "Compactação máxima sem perdas concluída ($entryCount itens validados)."
+            } else {
+                "Nenhum item ZIP compatível encontrado para compactação."
+            }
+        )
+    }
+
+    private fun buildStylesXml(fmt: DocxFormattingConfig): String {
+        val safeFont = escapeXml(fmt.fontFamily.ifBlank { "Calibri" })
+        val halfPtBody = (fmt.fontSizePt.coerceIn(9, 24) * 2)
+        val halfPtH1 = ((fmt.fontSizePt + 5).coerceIn(14, 30) * 2)
+        val halfPtH2 = ((fmt.fontSizePt + 2).coerceIn(12, 26) * 2)
+        val lineVal = (fmt.lineSpacingMultiplier.coerceIn(1.0f, 2.5f) * 240).toInt()
+        val safeHex = fmt.headingColorHex.filter { it.isLetterOrDigit() }.take(6).ifBlank { "3C1E70" }
+
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+                <w:name w:val="Normal"/>
+                <w:pPr><w:spacing w:line="$lineVal" w:lineRule="auto" w:after="120"/></w:pPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="$safeFont" w:hAnsi="$safeFont"/>
+                  <w:lang w:val="pt-BR"/>
+                  <w:sz w:val="$halfPtBody"/>
+                </w:rPr>
+              </w:style>
+              <w:style w:type="paragraph" w:styleId="Heading1">
+                <w:name w:val="heading 1"/>
+                <w:basedOn w:val="Normal"/>
+                <w:rPr>
+                  <w:rFonts w:ascii="$safeFont" w:hAnsi="$safeFont"/>
+                  <w:b/>
+                  <w:sz w:val="$halfPtH1"/>
+                  <w:color w:val="$safeHex"/>
+                </w:rPr>
+              </w:style>
+              <w:style w:type="paragraph" w:styleId="Heading2">
+                <w:name w:val="heading 2"/>
+                <w:basedOn w:val="Normal"/>
+                <w:rPr>
+                  <w:rFonts w:ascii="$safeFont" w:hAnsi="$safeFont"/>
+                  <w:b/>
+                  <w:sz w:val="$halfPtH2"/>
+                  <w:color w:val="$safeHex"/>
+                </w:rPr>
+              </w:style>
+            </w:styles>
+        """.trimIndent()
     }
 
     private fun buildParagraphXml(text: String, styleId: String?): String {

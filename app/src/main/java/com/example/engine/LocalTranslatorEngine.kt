@@ -17,6 +17,10 @@ interface TranslationCacheStore {
     suspend fun save(cacheKey: String, sourceLangCode: String, sourceText: String, translatedPtBr: String)
 }
 
+interface GlossaryProvider {
+    suspend fun getGlossaryTerms(): List<com.example.data.db.GlossaryTermEntity>
+}
+
 sealed class TranslationOutcome {
     data class Success(
         val originalText: String,
@@ -43,7 +47,8 @@ sealed class TranslationOutcome {
  * - Reaproveita traduções anteriores com segurança via cache local SHA-256 no Room.
  */
 class LocalTranslatorEngine(
-    private val cacheStore: TranslationCacheStore? = null
+    private val cacheStore: TranslationCacheStore? = null,
+    private val glossaryProvider: GlossaryProvider? = null
 ) {
 
     private val modelManager: RemoteModelManager by lazy { RemoteModelManager.getInstance() }
@@ -190,6 +195,11 @@ class LocalTranslatorEngine(
             val total = paragraphs.size
             var cacheHits = 0
 
+            val glossaryTerms = glossaryProvider?.getGlossaryTerms().orEmpty()
+            val glossaryFingerprint = if (glossaryTerms.isEmpty()) "" else {
+                glossaryTerms.joinToString("|") { "${it.sourceTerm}=${it.targetPtBr}:${it.lockExactTerm}" }
+            }
+
             for (idx in startParagraphIndex until total) {
                 if (shouldStop()) break
 
@@ -197,13 +207,13 @@ class LocalTranslatorEngine(
                 val translatedPara = if (para.isBlank()) {
                     ""
                 } else {
-                    val key = computeCacheKey(sourceLangCode, para)
+                    val key = computeCacheKey(sourceLangCode, para + glossaryFingerprint)
                     val cached = cacheStore?.lookup(key)
                     if (cached != null) {
                         cacheHits++
                         cached
                     } else {
-                        val protected = PtBrLanguageEngine.protectStructuredTokens(para)
+                        val protected = PtBrLanguageEngine.protectGlossaryTerms(para, sourceLangCode, glossaryTerms)
                         val rawTranslated = translator.translate(protected.maskedText).await()
                         val restored = PtBrLanguageEngine.restoreStructuredTokens(rawTranslated, protected.placeholders)
                         cacheStore?.save(key, sourceLangCode, para, restored)

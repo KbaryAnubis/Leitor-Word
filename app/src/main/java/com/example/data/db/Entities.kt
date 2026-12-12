@@ -45,6 +45,7 @@ data class ProcessingJobEntity(
     val resultDocumentId: Long? = null,
     val statusDetail: String = "",
     val errorMessage: String? = null,
+    val queueOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -70,3 +71,68 @@ data class TranslationCacheEntity(
     val translatedPtBr: String,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@JsonClass(generateAdapter = true)
+@Entity(tableName = "glossary_terms")
+data class GlossaryTermEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val sourceTerm: String,
+    val targetPtBr: String,
+    val sourceLang: String = "ALL",
+    val caseSensitive: Boolean = false,
+    val lockExactTerm: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "document_snapshots")
+data class DocumentSnapshotEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val documentId: Long,
+    val label: String,
+    val originalText: String,
+    val revisedText: String,
+    val translatedText: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "web_indices")
+data class WebIndexEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val baseUrl: String,
+    val chaptersJson: String = "[]",
+    val capturedCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "dark_moon_works")
+data class DarkMoonWorkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val author: String = "",
+    val collectionName: String = "Geral",
+    val status: String = "EM_ANDAMENTO", // EM_ANDAMENTO, REVISAO, CONCLUIDO, ARQUIVADO
+    val language: String = "pt-BR",
+    val genre: String = "",
+    val tags: String = "",
+    val synopsis: String = "",
+    val sourceUrl: String = "",
+    val notes: String = "",
+    val coverImagePath: String = "",
+    val linkedDocumentId: Long? = null,
+    val chaptersJson: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "dark_moon_audits")
+data class DarkMoonAuditEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val workId: Long? = null,
+    val workTitle: String,
+    val action: String,
+    val status: String, // OK, ALERTA, ERRO
+    val detail: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+

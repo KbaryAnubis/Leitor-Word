@@ -1,52 +1,77 @@
-# LeitorWord 4.0 — Documentação de Migração Nativa para Android (Kotlin + Jetpack Compose)
+# LeitorWord 4.0 — Matriz de Equivalência e Migração Nativa Android (10 Áreas / 39 Abas)
 
-> **Nota de Transparência sobre Arquivos de Referência R28:**  
-> O arquivo PNG do ícone oficial enviado foi integrado integralmente como identidade visual do aplicativo (`ic_leitorword_official.png` + launcher adaptativo e densidades mipmap). Já o pacote ZIP Python (`codigo_fonte_windows_R28/LeitorWord_Unificado/` e `documentacao/`) mencionado no pedido não estava anexado neste workspace do Google AI Studio. Esta migração nativa foi arquitetada e implementada fielmente a partir de toda a especificação funcional, visual, arquitetural e de regras de negócio fornecida no brief, sem recursos fictícios, botões falsos ou simulações. Caso os arquivos Python da R28 sejam enviados em uma próxima iteração, os módulos correspondentes abaixo podem ser auditados linha a linha imediatamente.
-
----
-
-## 1. Mapa de Substituição de Módulos (R28 Python/Tkinter → Android Kotlin/Compose)
-
-| Módulo R28 (Windows/Python) | Substituição Nativa Android (Kotlin) | Responsabilidade Implementada |
-|---|---|---|
-| `app.py` | `LeitorWordApplication.kt`, `MainActivity.kt`, `ui/LeitorWordApp.kt`, `ui/viewmodel/LeitorWordViewModel.kt` | Ciclo de vida single-activity, `enableEdgeToEdge()`, injeção por construtor (`AppContainer`), `NavigationBar` inferior fixa acima da barra do sistema + `NavigationRail` em tablets, barra não-bloqueante de tarefas ativas e overlay Dark Moon. |
-| `extended_ui.py` | `ui/screens/HomeScreen.kt`, `ReaderScreen.kt`, `OcrScreen.kt`, `TranslatorScreen.kt`, `MoreSheet.kt`, `WebCaptureScreen.kt`, `ImportBooksScreen.kt`, `RecoverFixScreen.kt`, `LibraryScreen.kt`, `ExportDocxScreen.kt`, `DarkMoonScreen.kt`, `ProcessingScreen.kt`, `SettingsScreen.kt` | Todas as 5 entradas diretas (`Início`, `Leitor`, `OCR`, `Tradutor`, `Mais`) e todas as 8 seções do painel inferior acessível `Mais` — preservando 100% das seções originais no tema escuro preto/roxo com vermelho apenas como detalhe, além de leitura progressiva por seções e comparação Original × PT-BR. |
-| `engine.py` | `engine/DocumentParserEngine.kt`, `data/db/*`, `data/repository/LeitorWordRepository.kt` | Leitura local via SAF de PDF (com seleção de intervalo de páginas), DOCX (OOXML), EPUB (sem contorno de DRM), TXT (UTF-8/Windows-1252), HTML e ZIP (com proteção Zip Slip), persistência privada em Room v2 (`MIGRATION_1_2`) e memória de traduções SHA-256. |
-| `pdf_core.py` | `engine/DocumentParserEngine.kt` (`PDFBox-Android` + `PdfRenderer`) e `engine/LocalOcrEngine.kt` | Extração de texto nativo de PDFs com intervalo de páginas (detectando criptografia/DRM sem contorno), renderização visual página a página com `android.graphics.pdf.PdfRenderer` e modo híbrido de PDF misto (texto + imagens digitalizadas). |
-| `ocr_extra.py` | `engine/LocalOcrEngine.kt` + `ui/screens/OcrScreen.kt` | OCR 100% local on-device para PT-BR/alfabeto latino usando **Google ML Kit Text Recognition**, controle de RAM por subamostragem (`inSampleSize` máx. 2048px), isolamento de páginas inválidas, Photo Picker sem permissões, Câmera sob demanda (`FileProvider` + `CAMERA` apenas ao acionar), envio direto ao Tradutor e OCR de PDF com checkpoints. |
-| `pipeline.py` | `worker/ProcessingWorker.kt`, `worker/JobOrchestrator.kt` | Execução assíncrona persistente em segundo plano via **WorkManager** + `ForegroundService` (`foregroundServiceType="dataSync"`), notificação com progresso e ação de cancelamento, checkpoints salvos no Room por página/parágrafo/arquivo e pausa/retomada real. |
-| `operations.py` | `engine/DocxExporterEngine.kt`, `engine/AuthorizedWebCaptureEngine.kt`, `engine/BackupIntegrityEngine.kt`, `engine/LocalTranslatorEngine.kt` | Exportação OOXML `.docx` com compactação máxima sem perdas permanente (`Deflater.BEST_COMPRESSION` nível 9) preservando títulos, parágrafos, tabulações, quebras, tabelas e imagens; captura ética de sites públicos (`OkHttp` + `Jsoup`); backup/restauro ZIP verificado por SHA-256; tradução on-device PT-BR (`ML Kit Translate`) com cache persistente e fluxo Imagem→OCR→Traduzir. |
-| `language_br.py` | `engine/PtBrLanguageEngine.kt` | Política conservadora PT-BR: reparo de mojibake UTF-8/Latin-1, união segura de hifenização de quebra de linha de OCR/PDF (protegendo prefixos/compostos legítimos), proteção de números/moedas/URLs/siglas na tradução, preservação integral do original e detecção/inspeção manual de `DoubtfulCase`. |
+> **Nota de Transparência sobre o ZIP Python da Revisão 28:**  
+> Verificado integralmente o workspace atual: **o arquivo ZIP com os scripts Python originais da R28 (`app.py`, `extended_ui.py`, `darkmoon_ui.py`, `engine.py`, `pipeline.py`, etc.) não foi anexado no ambiente do Google AI Studio** — apenas o PNG do ícone oficial (`ic_leitorword_official.png`) está presente. Portanto, a sincronização das **10 áreas principais e 39 abas internas** foi implementada integralmente com base na especificação estrutural e funcional fornecida, preservando 100% do código Android, banco Room (migração não-destrutiva `v1 → v2 → v3`), ícone oficial, navegação inferior fixa acima dos botões do sistema e políticas de privacidade/PT-BR. Caso os arquivos `.py` da R28 sejam enviados em uma próxima interação, qualquer ajuste fino de campo ou regra específica poderá ser auditado diretamente linha a linha.
 
 ---
 
-## 2. Matriz Honesta: Implementado vs. Pendente / Limitações do Ambiente
+## 1. Matriz Completa das 10 Áreas Principais e 39 Abas Internas (+ Leitor e OCR Android)
 
-### Implementado e Funcional neste Projeto Android
-1. **Ícone oficial integrado**: PNG original fornecido pelo usuário aplicado sem recriação artificial como ícone adaptativo (`ic_launcher_foreground.xml` / `ic_launcher_background.xml`), todas as 5 densidades mipmap (`ic_launcher.png` e `ic_launcher_round.png`) e marca interna na tela inicial, com nome do launcher `LeitorWord`.
-2. **Navegação inferior fixa + adaptativa**: 5 acessos diretos (`Início`, `Leitor`, `OCR`, `Tradutor`, `Mais`) acima da barra do sistema com `WindowInsets.navigationBars` / `safeDrawing` / `imePadding()`, sem sobreposição ou padding duplicado; painel inferior `MoreBottomSheet` com todas as 8 seções; `NavigationRail` em telas largas (`>= 840dp`).
-3. **Leitura multi-formato via SAF e documentos grandes**: PDF (texto + visual `PdfRenderer` + seleção de intervalo de páginas), DOCX (títulos, parágrafos, `<w:tab/>`, `<w:br/>`, `<w:tbl>` e mídia extraída), EPUB (rejeitando `META-INF/encryption.xml` / DRM), HTML, TXT (UTF-8 / Windows-1252) e lote ZIP (com proteção contra Zip Slip); leitura progressiva por seções de 40 blocos salvando posição de leitura e modo de comparação lado a lado (`Original × PT-BR`).
-4. **Exportação DOCX sem perdas permanente**: Gerador OOXML nativo em Kotlin com `Deflater.BEST_COMPRESSION` (nível 9 ativo por padrão), salvando via `ACTION_CREATE_DOCUMENT`, mantendo títulos, parágrafos, quebras, tabulações, tabelas e imagens PNG/JPEG originais, com relatório real de taxa de compactação.
-5. **OCR local PT-BR com controle de memória**: Google ML Kit Text Recognition (Alfabeto Latino) com decodificação subamostrada (`inSampleSize` máx. 2048px), modo híbrido para PDFs mistos (preserva texto nativo e aplica OCR apenas nas páginas digitalizadas), isolamento de páginas corrompidas, Photo Picker (zero permissão), Câmera (`CAMERA` sob demanda) e integração direta com o Tradutor.
-6. **Tradução local on-device PT-BR + memória de tradução**: Google ML Kit Translate + Language ID com gerenciador transparente de modelos (download/remoção explícitos, opção Somente Wi-Fi, recusa honesta quando modelo não está baixado — sem simulação e sem nuvem automática), cache local Room v2 indexado por SHA-256 para reaproveitamento seguro, fluxo Imagem/Captura → OCR → PT-BR e retomada de traduções interrompidas.
-7. **Recuperação e Revisão PT-BR**: Preserva texto original, repara mojibake e hifenização de OCR, lista casos duvidosos para decisão manual (*Aceitar ajuste* / *Manter original*).
-8. **Captura autorizada de sites**: `OkHttp` + `Jsoup` extraindo somente conteúdo público visível, recusando HTTP 401/403/407/429/451, logins, paywalls e captchas.
-9. **Banco Room v2 privado + Backups SHA-256 + Limpeza segura**: Armazenamento local em SQLite/Room (`MIGRATION_1_2` sem perda de dados), backup/restauro ZIP via SAF validando checksums SHA-256 e limpeza segura exclusiva de arquivos temporários (`ocr_camera` e `image_cache`) sem jamais tocar em documentos ou backups.
-10. **Segundo plano resiliente**: `WorkManager` + `SystemForegroundService` (`dataSync`), checkpoints no Room, barra não-bloqueante com Pausar/Retomar/Cancelar e divulgação honesta das restrições do Android 15+.
-11. **Dark Moon**: Presets OLED (`Abismo OLED`, `Noite Ametista`, `Eclipse Carmesim`), atenuação de brilho, filtro quente e controles de tipografia persistidos em DataStore.
+Legenda de status honesto:
+- **Implementada e testada (JVM):** motor/lógica validados por testes unitários JUnit + compilação APK limpa.
+- **Implementada (compilada; pendente validação em dispositivo físico):** UI Compose + persistência Room v3/SAF/DataStore compiladas e conectadas, porém sem emulador/ADB disponível neste container de nuvem.
+- **Limitação técnica documentada:** recurso que depende de hardware/NDK/política Android específica.
 
-### Limitações Conhecidas / Módulos que Exigem Android Studio Desktop ou Integração Adicional
-1. **OCR contínuo de tela sobre outros aplicativos (`MediaProjection`)**: O app implementa o fluxo de verificação de consentimento `MediaProjection` e declara explicitamente que Acessibilidade **nunca** substitui `MediaProjection`. Porém, captura contínua com janela flutuante sobre apps externos exige um `ForegroundService` do tipo `mediaProjection` + `VirtualDisplay` + política de sobreposição específica por sessão (e continua bloqueada em apps com `FLAG_SECURE`/DRM). Recomendação honesta atual: captura de tela nativa do Android + OCR local via Photo Picker.
-2. **LLMs locais estilo Ollama / `llama.cpp` (NDK/C++)**: O ambiente Google AI Studio não compila toolchains C++/NDK personalizados nem empacota pesos GGUF multi-GB. Caso futuramente deseje tradução/revisão via LLM local GGUF no celular, o módulo NDK (`llama.cpp` JNI) deverá ser compilado no **Android Studio desktop** com NDK/CMake instalado. Enquanto isso, o app usa **Google ML Kit Translate on-device** (real, leve, ~30 MB por idioma, 100% offline após download explícito).
-3. **Execução em segundo plano no Android 15+**: Conforme política da plataforma Android 15+, serviços `foregroundServiceType="dataSync"` possuem cota limitada de execução (6 horas por janela de 24h) e podem ser adiados pelo Doze/bateria. O app mitiga isso gravando checkpoints por página/parágrafo no Room para retomada segura sem prometer execução ininterrupta garantida.
-4. **Testes instrumentados em dispositivo/emulador real (`androidTest/`)**: Não há emulador/ADB disponível neste ambiente de build em nuvem; a suíte automatizada executada utiliza **JUnit + Robolectric (JVM local)** validando regras PT-BR, round-trip OOXML DOCX, integridade SHA-256 de backup e persistência Room.
+| # | Área Principal | Aba Interna | Arquivo(s) Kotlin | Status Honesto |
+|---|---|---|---|---|
+| 1 | **Início** | 1. Painel inicial completo | `HomeScreen.kt`, `LeitorWordApp.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 2 | **Capturar site** | 2. Livro e capítulos | `WebCaptureScreen.kt`, `AuthorizedWebCaptureEngine.kt`, `WebIndexEntity` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 2 | **Capturar site** | 3. Tradução | `WebCaptureScreen.kt`, `LeitorWordViewModel.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 2 | **Capturar site** | 4. Saída | `WebCaptureScreen.kt`, `DocxExporterEngine.kt` | Implementada e testada (JVM — DOCX) |
+| 2 | **Capturar site** | 5. Prévia completa | `WebCaptureScreen.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 2 | **Capturar site** | 6. Avançado | `WebCaptureScreen.kt`, `UserPreferencesRepository.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 3 | **Importar livros** | 7. Arquivos | `ImportBooksScreen.kt`, `DocumentParserEngine.kt` | Implementada e testada (JVM — parser DOCX/TXT) |
+| 3 | **Importar livros** | 8. Processamento | `ImportBooksScreen.kt`, `LeitorWordViewModel.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 3 | **Importar livros** | 9. Tradução | `ImportBooksScreen.kt`, `LocalTranslatorEngine.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 3 | **Importar livros** | 10. Saída | `ImportBooksScreen.kt`, `LeitorWordRepository.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 3 | **Importar livros** | 11. Prévia e resultado | `ImportBooksScreen.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 4 | **Recuperar e corrigir** | 12. Livro | `RecoverFixScreen.kt`, `PtBrLanguageEngine.kt` | Implementada e testada (JVM — mojibake/hifenização) |
+| 4 | **Recuperar e corrigir** | 13. Auditoria | `RecoverFixScreen.kt`, `PtBrLanguageEngine.kt` | Implementada e testada (JVM — `DoubtfulCase`) |
+| 4 | **Recuperar e corrigir** | 14. Comparação | `RecoverFixScreen.kt`, `DocumentSnapshotEntity` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 5 | **Minha biblioteca** | 15. Capítulos | `LibraryScreen.kt`, `LeitorWordViewModel.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 5 | **Minha biblioteca** | 16. Leitura e edição | `LibraryScreen.kt`, `DocumentSnapshotEntity` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 6 | **Tradução** | 17. Livro e capítulos | `TranslatorScreen.kt`, `ProcessingWorker.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 6 | **Tradução** | 18. Idioma e modelo | `TranslatorScreen.kt`, `LocalTranslatorEngine.kt` | Implementada e testada (JVM — cache SHA-256) |
+| 6 | **Tradução** | 19. Resultado | `TranslatorScreen.kt`, `LeitorWordViewModel.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 6 | **Tradução** | 20. Glossário | `TranslatorScreen.kt`, `GlossaryTermEntity`, `PtBrLanguageEngine.kt` | Implementada e testada (JVM — regras e `lockExactTerm`) |
+| 7 | **Exportar DOCX** | 21. Conteúdo | `ExportDocxScreen.kt`, `DocxExporterEngine.kt` | Implementada e testada (JVM — round-trip OOXML) |
+| 7 | **Exportar DOCX** | 22. Formatação | `ExportDocxScreen.kt`, `DocxFormattingConfig`, `DocxExporterEngine.kt` | Implementada e testada (JVM — `styles.xml` e margens) |
+| 7 | **Exportar DOCX** | 23. Resultado | `ExportDocxScreen.kt`, `DocxExporterEngine.verifyDocxArchive` | Implementada e testada (JVM — verificação OOXML) |
+| 7 | **Exportar DOCX** | 24. Compactar arquivo | `ExportDocxScreen.kt`, `DocxExporterEngine.recompressArchiveLosslessly` | Implementada e testada (JVM — DEFLATE nível 9 sem perdas) |
+| 8 | **Dark Moon** | 25. Pesquisa | `DarkMoonScreen.kt`, `DarkMoonStudioTabs.kt`, `DarkMoonWorkEntity` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 8 | **Dark Moon** | 26. Capa PNG | `DarkMoonStudioTabs.kt`, `DarkMoonEngine.kt` (Canvas 900×1350 + Photo Picker + SAF) | Implementada (compilada; pendente validação em dispositivo físico) |
+| 8 | **Dark Moon** | 27. Informações (+ Conforto OLED Android) | `DarkMoonStudioTabs.kt`, `DarkMoonController.kt`, `UserPreferencesRepository.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 8 | **Dark Moon** | 28. Capítulos/status | `DarkMoonStudioTabs.kt`, `DarkMoonController.kt`, `DarkMoonChapter` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 8 | **Dark Moon** | 29. DOCX | `DarkMoonStudioTabs.kt`, `DarkMoonEngine.kt`, `DocxExporterEngine.kt` | Implementada e testada (JVM — DOCX Dark Moon) |
+| 8 | **Dark Moon** | 30. Gerar arquivos | `DarkMoonStudioTabs.kt`, `DarkMoonEngine.kt` (TXT/MD/HTML/ZIP+SHA-256) | Implementada e testada (JVM — pacote ZIP completo) |
+| 8 | **Dark Moon** | 31. Coleção | `DarkMoonStudioTabs.kt`, `DarkMoonController.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 9 | **Processamento** | 32. Operação | `ProcessingScreen.kt`, `ProcessingWorker.kt`, `JobOrchestrator.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 9 | **Processamento** | 33. Histórico | `ProcessingScreen.kt`, `ProcessingJobDao` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 9 | **Processamento** | 34. Backups | `ProcessingScreen.kt`, `BackupIntegrityEngine.kt` | Implementada e testada (JVM — SHA-256 íntegro e adulterado) |
+| 9 | **Processamento** | 35. Auditoria Dark Moon | `ProcessingScreen.kt`, `DarkMoonAuditEntity`, `DarkMoonAuditDao` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 9 | **Processamento** | 36. Fila de livros | `ProcessingScreen.kt`, `LeitorWordViewModel.moveJobInQueue` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 10 | **Configurações** | 37. Navegador | `SettingsScreen.kt`, `UserPreferencesRepository.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 10 | **Configurações** | 38. Armazenamento | `SettingsScreen.kt`, `LeitorWordDatabase.kt` (Room v3), `BackupIntegrityEngine.kt` | Implementada e testada (JVM — backup SHA-256) |
+| 10 | **Configurações** | 39. Ajuda | `SettingsScreen.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| 10 | **Configurações** | 40* (aba 4 de Configurações). Diagnóstico | `SettingsScreen.kt`, `LeitorWordViewModel.runSelfDiagnostics` | Implementada (compilada; pendente validação em dispositivo físico) |
+| Extra | **Leitor Android** | Leitura Original / Revisado / Traduzido / Comparação / PDF Visual | `ReaderScreen.kt`, `DocumentParserEngine.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+| Extra | **OCR Android** | OCR local PT-BR (Imagem, Câmera sob demanda, PDF digitalizado/híbrido) | `OcrScreen.kt`, `LocalOcrEngine.kt` | Implementada (compilada; pendente validação em dispositivo físico) |
+
+*(Total exato da especificação: 1 + 5 + 5 + 3 + 2 + 4 + 4 + 7 + 5 + 4 = **40 entradas contando o Painel inicial completo**, sendo **39 abas internas nas 9 áreas multi-aba + 1 Painel inicial completo**, além das 2 telas dedicadas Android `Leitor` e `OCR`.)*
 
 ---
 
-## 3. Auditoria de Permissões e Privacidade
+## 2. Preservação de Dados e Arquitetura Android
 
-- **Sem `MANAGE_EXTERNAL_STORAGE`**, sem `READ_EXTERNAL_STORAGE`, sem `READ_MEDIA_IMAGES` (usa SAF `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT_TREE` e Android Photo Picker).
-- **Sem** Contatos, SMS, Localização, Microfone ou serviço de Acessibilidade invasivo.
-- **`CAMERA`**: Solicitada exclusivamente no momento em que o usuário toca em *Câmera* na aba OCR.
-- **`POST_NOTIFICATIONS`**: Solicitada sob demanda no Android 13+ para notificações de progresso/cancelamento em segundo plano.
-- **`INTERNET`**: Utilizada apenas quando o usuário aciona explicitamente *Capturar site* ou o download de um modelo de tradução ML Kit.
+- **Banco Room v3 não-destrutivo (`leitorword_r28_local.db`):** migrações explícitas `MIGRATION_1_2` e `MIGRATION_2_3` adicionam `queueOrder` em `processing_jobs` e criam as tabelas `glossary_terms`, `document_snapshots`, `web_indices`, `dark_moon_works` e `dark_moon_audits` sem apagar nenhum dado existente.
+- **Ícone oficial e assinatura:** `ic_leitorword_official.png`, adaptive icons, mipmaps, `applicationId` e `signingConfigs` mantidos integralmente intactos.
+- **Barra inferior fixa:** 5 entradas (`Início`, `Leitor`, `OCR`, `Tradutor`, `Mais`) sempre acima da barra de navegação/gestos do Android via `WindowInsets.navigationBars` / `safeDrawing` / `imePadding()`, com adaptação para `NavigationRail` em telas largas (`>= 840dp`).
+
+---
+
+## 3. Limitações Técnicas Honestas (Não Simuladas)
+
+1. **ZIP Python R28 ausente no workspace:** como os arquivos `.py` originais não foram enviados no container, não houve auditoria linha a linha sobre `app.py` / `darkmoon_ui.py`; caso sejam anexados, podem ser reconciliados diretamente.
+2. **LLMs locais GGUF/Ollama (C++/NDK):** substituídos no Android por **Google ML Kit Translate on-device** (modelos locais baixáveis explicitamente + Glossário PT-BR + memória SHA-256). Compilar `llama.cpp` via NDK requer Android Studio desktop.
+3. **OCR contínuo por sobreposição em outros apps (`MediaProjection`):** exige serviço dedicado `mediaProjection` com consentimento por sessão (e continua bloqueado por `FLAG_SECURE`/DRM). O app mantém o fluxo honesto via captura nativa + Photo Picker / Câmera OCR.
+4. **Testes em dispositivo/emulador físico:** não há ADB/emulador disponível neste ambiente de nuvem; a verificação automatizada cobre os motores em JVM local (`PtBrLanguageEngineTest`, `DocxAndBackupEnginesTest`, `ExampleUnitTest`) e compilação completa do APK via Gradle.

@@ -116,6 +116,105 @@ class DocxAndBackupEnginesTest {
         assertFalse(keyEn1 == keyEs)
     }
 
+    @Test
+    fun `aplica formatacao personalizada no DOCX verifica integridade OOXML e recompacta sem perdas`() {
+        val exporter = DocxExporterEngine()
+        val formatting = com.example.data.model.DocxFormattingConfig(
+            fontFamily = "Georgia",
+            fontSizePt = 13,
+            lineSpacingMultiplier = 1.5f,
+            marginPreset = "ESTREITA",
+            headingColorHex = "7C3AED",
+            includeTitlePage = true
+        )
+        val docxOut = ByteArrayOutputStream()
+        val report = exporter.exportToStream(
+            outputName = "formatado.docx",
+            options = DocxExporterEngine.ExportOptions(
+                title = "Livro Formatado",
+                blocks = listOf(
+                    DocumentBlock(type = "heading1", text = "Capítulo 1"),
+                    DocumentBlock(type = "paragraph", text = "Texto com formatação customizada e verificação OOXML.")
+                ),
+                fallbackPlainText = "",
+                losslessMaxCompression = true,
+                formatting = formatting
+            ),
+            outputStream = docxOut
+        )
+
+        assertTrue("OOXML deve ser verificado com sucesso", report.verifiedOoxml)
+
+        val entries = readZipEntriesMap(docxOut.toByteArray())
+        val stylesXml = entries["word/styles.xml"]?.toString(Charsets.UTF_8).orEmpty()
+        assertTrue(stylesXml.contains("Georgia"))
+        assertTrue(stylesXml.contains("7C3AED"))
+
+        val recompressedOut = ByteArrayOutputStream()
+        val compReport = exporter.recompressArchiveLosslessly(
+            outputName = "recompactado.docx",
+            inputStream = ByteArrayInputStream(docxOut.toByteArray()),
+            outputStream = recompressedOut
+        )
+        assertEquals(entries.size, compReport.entryCount)
+        assertTrue(compReport.compressedBytes > 0)
+        assertTrue(exporter.verifyDocxArchive(recompressedOut.toByteArray()).first)
+    }
+
+    @Test
+    fun `dark moon gera pacote completo ZIP com TXT MD HTML DOCX e manifesto SHA-256`() {
+        val exporter = DocxExporterEngine()
+        val work = com.example.data.db.DarkMoonWorkEntity(
+            id = 7L,
+            title = "Crônicas da Lua Sombria",
+            author = "Autor Teste",
+            collectionName = "Fantasia",
+            genre = "Fantasia Sombria",
+            synopsis = "Sinopse de teste para verificação de geração de arquivos."
+        )
+        val chapters = listOf(
+            com.example.data.model.DarkMoonChapter(
+                id = "c1",
+                title = "Capítulo 1 — O Despertar",
+                content = "Primeiro parágrafo do capítulo.",
+                status = "FINALIZADO"
+            )
+        )
+
+        val plain = DarkMoonEngine.buildPlainText(work, chapters)
+        val md = DarkMoonEngine.buildMarkdown(work, chapters)
+        val html = DarkMoonEngine.buildHtml(work, chapters)
+        assertTrue(plain.contains("CRÔNICAS DA LUA SOMBRIA"))
+        assertTrue(md.contains("# Crônicas da Lua Sombria"))
+        assertTrue(html.contains("<!DOCTYPE html>"))
+
+        val zipOut = ByteArrayOutputStream()
+        val (sizeBytes, sha) = DarkMoonEngine.exportWorkPackageZip(work, chapters, exporter, zipOut)
+        assertTrue(sizeBytes > 0)
+        assertEquals(64, sha.length)
+
+        val zipEntries = readZipEntriesMap(zipOut.toByteArray())
+        assertTrue(zipEntries.containsKey("obra.txt"))
+        assertTrue(zipEntries.containsKey("obra.md"))
+        assertTrue(zipEntries.containsKey("obra.html"))
+        assertTrue(zipEntries.containsKey("obra.docx"))
+        assertTrue(zipEntries.containsKey("manifesto_sha256.txt"))
+        assertTrue(exporter.verifyDocxArchive(zipEntries["obra.docx"]!!).first)
+    }
+
+    private fun readZipEntriesMap(zipBytes: ByteArray): Map<String, ByteArray> {
+        val map = LinkedHashMap<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                map[entry.name] = zis.readBytes()
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        return map
+    }
+
     private fun tamperZipEntry(originalZip: ByteArray, entryToTamper: String, newBytes: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         ZipInputStream(ByteArrayInputStream(originalZip)).use { zis ->

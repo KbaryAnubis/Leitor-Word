@@ -47,16 +47,16 @@ interface DocumentDao {
 
 @Dao
 interface ProcessingJobDao {
-    @Query("SELECT * FROM processing_jobs ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM processing_jobs ORDER BY queueOrder ASC, updatedAt DESC")
     fun observeAllJobs(): Flow<List<ProcessingJobEntity>>
 
-    @Query("SELECT * FROM processing_jobs WHERE status IN ('QUEUED', 'RUNNING', 'PAUSED') ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM processing_jobs WHERE status IN ('QUEUED', 'RUNNING', 'PAUSED') ORDER BY queueOrder ASC, updatedAt DESC")
     fun observeActiveJobs(): Flow<List<ProcessingJobEntity>>
 
     @Query("SELECT * FROM processing_jobs WHERE id = :id LIMIT 1")
     suspend fun getJobById(id: Long): ProcessingJobEntity?
 
-    @Query("SELECT * FROM processing_jobs ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM processing_jobs ORDER BY queueOrder ASC, updatedAt DESC")
     suspend fun getAllJobsSnapshot(): List<ProcessingJobEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -67,6 +67,9 @@ interface ProcessingJobDao {
 
     @Update
     suspend fun updateJob(job: ProcessingJobEntity)
+
+    @Query("UPDATE processing_jobs SET queueOrder = :queueOrder, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateQueueOrder(id: Long, queueOrder: Int, updatedAt: Long = System.currentTimeMillis())
 
     @Query(
         """
@@ -130,3 +133,76 @@ interface TranslationCacheDao {
     @Query("DELETE FROM translation_cache")
     suspend fun clearAll()
 }
+
+@Dao
+interface GlossaryDao {
+    @Query("SELECT * FROM glossary_terms ORDER BY sourceTerm COLLATE NOCASE ASC")
+    fun observeAllTerms(): Flow<List<GlossaryTermEntity>>
+
+    @Query("SELECT * FROM glossary_terms ORDER BY LENGTH(sourceTerm) DESC")
+    suspend fun getAllTermsSnapshot(): List<GlossaryTermEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(term: GlossaryTermEntity): Long
+
+    @Query("DELETE FROM glossary_terms WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface DocumentSnapshotDao {
+    @Query("SELECT * FROM document_snapshots WHERE documentId = :documentId ORDER BY createdAt DESC")
+    fun observeForDocument(documentId: Long): Flow<List<DocumentSnapshotEntity>>
+
+    @Query("SELECT * FROM document_snapshots ORDER BY createdAt DESC LIMIT 40")
+    fun observeRecentSnapshots(): Flow<List<DocumentSnapshotEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(snapshot: DocumentSnapshotEntity): Long
+
+    @Query("DELETE FROM document_snapshots WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface WebIndexDao {
+    @Query("SELECT * FROM web_indices ORDER BY updatedAt DESC")
+    fun observeAllIndices(): Flow<List<WebIndexEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(index: WebIndexEntity): Long
+
+    @Query("DELETE FROM web_indices WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface DarkMoonWorkDao {
+    @Query("SELECT * FROM dark_moon_works ORDER BY updatedAt DESC")
+    fun observeAllWorks(): Flow<List<DarkMoonWorkEntity>>
+
+    @Query("SELECT * FROM dark_moon_works WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): DarkMoonWorkEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(work: DarkMoonWorkEntity): Long
+
+    @Update
+    suspend fun update(work: DarkMoonWorkEntity)
+
+    @Query("DELETE FROM dark_moon_works WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface DarkMoonAuditDao {
+    @Query("SELECT * FROM dark_moon_audits ORDER BY createdAt DESC LIMIT 100")
+    fun observeAllAudits(): Flow<List<DarkMoonAuditEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(audit: DarkMoonAuditEntity): Long
+
+    @Query("DELETE FROM dark_moon_audits")
+    suspend fun clearAll()
+}
+

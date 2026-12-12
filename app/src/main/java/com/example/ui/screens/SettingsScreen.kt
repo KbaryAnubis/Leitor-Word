@@ -25,20 +25,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,22 +61,44 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.db.BackupRecordEntity
 import com.example.data.model.BackupVerificationResult
+import com.example.data.prefs.UserPreferences
 import com.example.ui.components.AdaptivePageContainer
 import com.example.ui.components.InfoBannerCard
+import com.example.ui.components.LeitorWordScrollableTabs
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.viewmodel.SettingsUiState
+
+private val SETTINGS_TABS = listOf(
+    "Navegador",
+    "Armazenamento",
+    "Ajuda",
+    "Diagnóstico"
+)
 
 @Composable
 fun SettingsScreen(
+    state: SettingsUiState,
+    preferences: UserPreferences,
+    documentsCount: Int,
+    glossaryCount: Int,
+    snapshotsCount: Int,
+    darkMoonWorksCount: Int,
     backupRecords: List<BackupRecordEntity>,
     lastBackupVerification: BackupVerificationResult?,
     tempCacheSizeBytes: Long,
     translationCacheCount: Int,
+    onSelectTab: (Int) -> Unit,
+    onSetWebUserAgent: (String) -> Unit,
+    onSetWebTimeout: (Int) -> Unit,
+    onSetWebFollowRedirects: (Boolean) -> Unit,
+    onSetWifiOnlyDownload: (Boolean) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onRestoreBackup: (Uri) -> Unit,
     onClearTempFiles: () -> Unit,
     onClearTranslationCache: () -> Unit,
+    onRunDiagnostics: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -85,370 +115,398 @@ fun SettingsScreen(
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notifGranted = granted
-    }
+    ) { granted -> notifGranted = granted }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        if (uri != null) onExportBackup(uri)
-    }
+    ) { uri -> if (uri != null) onExportBackup(uri) }
 
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onRestoreBackup(uri)
-    }
+    ) { uri -> if (uri != null) onRestoreBackup(uri) }
 
     AdaptivePageContainer {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("settings_screen"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .testTag("settings_screen")
         ) {
-            item {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 SectionHeader(
-                    title = "Configurações e Backup",
-                    subtitle = "Backup com verificação SHA-256, permissões mínimas e matriz R28",
+                    title = "Configurações",
+                    subtitle = "Navegador, armazenamento local/backups, ajuda e diagnóstico do sistema (4 abas)",
                     onBack = onBack
                 )
             }
 
-            // Bloco 1: Backup & Restauro SHA-256 via SAF
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Backup e restauro com verificação de integridade",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Exporta toda a biblioteca local e o histórico de checkpoints em um arquivo .zip assinado com checksums SHA-256. No restauro, cada arquivo é validado antes de gravar no banco Room.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    exportBackupLauncher.launch("leitorword_backup_${System.currentTimeMillis() / 1000}.zip")
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 50.dp)
-                                    .testTag("settings_export_backup_button")
-                            ) {
-                                Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Exportar")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 50.dp)
-                                    .testTag("settings_restore_backup_button")
-                            ) {
-                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Restaurar")
-                            }
-                        }
+            LeitorWordScrollableTabs(
+                tabs = SETTINGS_TABS,
+                selectedIndex = state.selectedTab,
+                onSelectTab = onSelectTab,
+                testTagPrefix = "settings"
+            )
 
-                        if (lastBackupVerification != null) {
-                            InfoBannerCard(
-                                icon = if (lastBackupVerification.isValid) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                title = if (lastBackupVerification.isValid) "Integridade SHA-256 confirmada" else "Verificação falhou",
-                                body = lastBackupVerification.message,
-                                accentColor = if (lastBackupVerification.isValid) EmeraldSuccess else MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-
-                        if (backupRecords.isNotEmpty()) {
-                            Text(
-                                text = "Registros recentes de backup:",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            backupRecords.take(4).forEach { rec ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${rec.operation} • ${rec.fileName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "SHA-256: ${rec.sha256Checksum.take(16)}… (${rec.documentCount} docs)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (state.selectedTab) {
+                    // Aba 0: Navegador
+                    0 -> {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Cliente HTTP ético de captura web", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    Text(
+                                        text = "Estas configurações valem para a aba Capturar site (OkHttp + Jsoup). O LeitorWord jamais contorna logins, DRM, Cloudflare ou paywalls.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedTextField(
+                                        value = preferences.webUserAgent,
+                                        onValueChange = onSetWebUserAgent,
+                                        label = { Text("User-Agent HTTP") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_user_agent_input")
+                                    )
+                                    Text(
+                                        text = "Timeout de conexão HTTP: ${preferences.webTimeoutSeconds}s",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Slider(
+                                        value = preferences.webTimeoutSeconds.toFloat(),
+                                        onValueChange = { onSetWebTimeout(it.toInt()) },
+                                        valueRange = 5f..60f
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Seguir redirecionamentos HTTP públicos", modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = preferences.webFollowRedirects,
+                                            onCheckedChange = onSetWebFollowRedirects
                                         )
                                     }
-                                    StatusPill(
-                                        text = if (rec.verified) "OK" else "FALHA",
-                                        containerColor = if (rec.verified) EmeraldSuccess.copy(alpha = 0.2f)
-                                        else MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = if (rec.verified) EmeraldSuccess
-                                        else MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Baixar modelos ML Kit Translate somente via Wi-Fi", modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = preferences.wifiOnlyModelDownload,
+                                            onCheckedChange = onSetWifiOnlyDownload
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Bloco 1B: Limpeza segura de arquivos temporários e memória de tradução
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.CleaningServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Limpeza segura e otimização",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        val tempKb = (tempCacheSizeBytes / 1024L).coerceAtLeast(0L)
-                        Text(
-                            text = "Cache temporário (capturas de câmera OCR e miniaturas): $tempKb KB • Memória local de traduções: $translationCacheCount parágrafo(s) reaproveitáveis.\n" +
-                                "A limpeza remove apenas arquivos temporários — seus documentos, banco Room e backups jamais são excluídos.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onClearTempFiles,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_clear_temp_button")
+                    // Aba 1: Armazenamento
+                    1 -> {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                             ) {
-                                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Limpar temporários")
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Banco local Room v3 (privado no aparelho)", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    val tempKb = (tempCacheSizeBytes / 1024L).coerceAtLeast(0L)
+                                    Text(
+                                        text = "• Biblioteca local: $documentsCount documento(s)\n" +
+                                            "• Estúdio Dark Moon: $darkMoonWorksCount obra(s)\n" +
+                                            "• Glossário PT-BR: $glossaryCount termo(s)\n" +
+                                            "• Snapshots de segurança: $snapshotsCount versão(ões)\n" +
+                                            "• Memória local de traduções: $translationCacheCount parágrafo(s)\n" +
+                                            "• Cache temporário (câmera OCR / imagens): $tempKb KB",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = onClearTempFiles,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_clear_temp_button")
+                                        ) {
+                                            Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Limpar temp.")
+                                        }
+                                        OutlinedButton(
+                                            onClick = onClearTranslationCache,
+                                            enabled = translationCacheCount > 0,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_clear_trans_cache_button")
+                                        ) {
+                                            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Limpar cache PT-BR")
+                                        }
+                                    }
+                                }
                             }
-                            OutlinedButton(
-                                onClick = onClearTranslationCache,
-                                enabled = translationCacheCount > 0,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_clear_trans_cache_button")
+                        }
+
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Limpar cache PT-BR")
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Backup e restauro SHA-256 via SAF", style = MaterialTheme.typography.titleSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = {
+                                                exportBackupLauncher.launch("leitorword_backup_${System.currentTimeMillis() / 1000}.zip")
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_export_backup_button")
+                                        ) {
+                                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Exportar")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_restore_backup_button")
+                                        ) {
+                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Restaurar")
+                                        }
+                                    }
+                                    if (lastBackupVerification != null) {
+                                        InfoBannerCard(
+                                            icon = if (lastBackupVerification.isValid) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                            title = if (lastBackupVerification.isValid) "Integridade SHA-256 confirmada" else "Verificação falhou",
+                                            body = lastBackupVerification.message,
+                                            accentColor = if (lastBackupVerification.isValid) EmeraldSuccess else MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                    if (backupRecords.isNotEmpty()) {
+                                        Text(
+                                            text = "Últimos ${backupRecords.take(3).size} backup(s): " +
+                                                backupRecords.take(3).joinToString(" | ") { "${it.operation} (${it.documentCount} docs)" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            // Bloco 2: Notificações de progresso (Android 13+)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Notificações de progresso (POST_NOTIFICATIONS)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = if (notifGranted) {
-                                "Autorizadas: o WorkManager exibirá progresso e botão de cancelar na barra de notificações durante OCR de PDF, tradução e importação em lote."
-                            } else {
-                                "Desativadas: ative quando quiser acompanhar tarefas longas em segundo plano com a tela apagada."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            OutlinedButton(
-                                onClick = { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_request_notif_button")
+                    // Aba 2: Ajuda
+                    2 -> {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                             ) {
-                                Text("Solicitar permissão de notificações")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bloco 3: Auditoria de Privacidade & Acessibilidade Opcional
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, tint = EmeraldSuccess)
-                            Text(
-                                text = "Auditoria de permissões (mínimo privilégio)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "✓ Sem MANAGE_EXTERNAL_STORAGE (usa SAF e Photo Picker)\n" +
-                                "✓ Sem Contatos, SMS, Localização ou Microfone\n" +
-                                "✓ CAMERA solicitada apenas ao abrir Câmera OCR\n" +
-                                "✓ Banco Room/SQLite estritamente privado no aparelho",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.AccessibilityNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Serviço de Acessibilidade (Opcional e separado)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "O LeitorWord NÃO exige nem solicita Acessibilidade para leitura, OCR ou tradução normal. Acessibilidade jamais substitui MediaProjection para captura de tela. Caso deseje configurar recursos assistivos do Android, acesse as configurações do sistema.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Guia rápido — LeitorWord 4.0 (10 áreas / 39 abas)", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    Text(
+                                        text = "• Barra inferior sempre visível acima dos botões/gestos Android: Início, Leitor, OCR, Tradutor e Mais.\n" +
+                                            "• Política PT-BR conservadora: o texto original é sempre preservado; correções duvidosas pedem sua confirmação e versões anteriores são salvas em snapshots.\n" +
+                                            "• Tradução 100% on-device (ML Kit Translate): baixe os modelos desejados em Tradutor → Idioma e modelo; use o Glossário para proteger nomes próprios ou forçar termos.\n" +
+                                            "• Compactação DOCX máxima sem perdas (DEFLATE nível 9) com verificação OOXML automática e recompressor lossless de DOCX/EPUB/ZIP.\n" +
+                                            "• Dark Moon: estúdio completo com Pesquisa, Capa PNG, Informações, Capítulos/status, DOCX, Gerar arquivos (TXT/MD/HTML/ZIP) e Coleção, mantendo todos os presets OLED.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text("Abrir Acessibilidade do Android (opcional)")
+                            }
+                        }
+
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.AccessibilityNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Acessibilidade (opcional e separada)", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    Text(
+                                        text = "O LeitorWord NÃO exige Acessibilidade para leitura, OCR ou tradução. Acessibilidade jamais substitui MediaProjection para captura de tela.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Abrir Acessibilidade do Android (opcional)")
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            // Bloco 4: Matriz honesta de migração R28 (Implementado vs Pendente/Limitações)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Status da Migração R28 → Android",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                    // Aba 3: Diagnóstico
+                    else -> {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Autodiagnóstico dos motores locais", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                    Button(
+                                        onClick = onRunDiagnostics,
+                                        enabled = !state.isRunningDiagnostics,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_run_diagnostics_button")
+                                    ) {
+                                        if (state.isRunningDiagnostics) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text("Executar autodiagnóstico agora")
+                                    }
+
+                                    state.diagnosticChecks.forEach { check ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(check.name, style = MaterialTheme.typography.titleSmall)
+                                                Text(
+                                                    check.detail,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            StatusPill(
+                                                text = if (check.passed) "OK" else "ATENÇÃO",
+                                                containerColor = if (check.passed) EmeraldSuccess.copy(alpha = 0.2f)
+                                                else MaterialTheme.colorScheme.tertiaryContainer,
+                                                contentColor = if (check.passed) EmeraldSuccess
+                                                else MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Text(
-                            text = "IMPLEMENTADO NATIVAMENTE:\n" +
-                                "• Ícone oficial LeitorWord integrado ao launcher adaptativo e ao app\n" +
-                                "• Navegação inferior fixa (5 abas + painel Mais com todas as 8 seções)\n" +
-                                "• Leitura local PDF (PDFBox + PdfRenderer + seleção de páginas + leitura em blocos), DOCX, EPUB (sem DRM), TXT, HTML, ZIP\n" +
-                                "• OCR local PT-BR (ML Kit Text Recognition + controle de RAM + modo híbrido PDF misto + checkpoints)\n" +
-                                "• Tradução on-device PT-BR (ML Kit Translate + memória local SHA-256 + OCR→Traduzir imagens + Original × PT-BR + retomada)\n" +
-                                "• Revisão/recuperação conservadora PT-BR + inspeção de casos duvidosos\n" +
-                                "• Exportação OOXML DOCX com compactação máxima sem perdas (nível 9)\n" +
-                                "• Captura ética de sites públicos autorizados (OkHttp + Jsoup)\n" +
-                                "• Fila persistente WorkManager/dataSync + Backup SHA-256 + limpeza segura + Dark Moon\n\n" +
-                                "LIMITAÇÕES / PENDÊNCIAS HONESTAS:\n" +
-                                "• O ZIP Python de referência R28 não veio anexado no workspace (apenas o PNG do ícone oficial foi enviado); a implementação seguiu integralmente a especificação funcional.\n" +
-                                "• OCR contínuo por sobreposição em outros apps requer ForegroundService mediaProjection dedicado (consentimento por sessão).\n" +
-                                "• Motores C++/NDK como Ollama/llama.cpp local exigem Android Studio desktop com NDK.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Notificações de segundo plano (POST_NOTIFICATIONS)", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    Text(
+                                        text = if (notifGranted) "Autorizadas para progresso e cancelamento no WorkManager."
+                                        else "Desativadas (Android 13+). Ative para acompanhar OCR/traduções com a tela apagada.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        OutlinedButton(
+                                            onClick = { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("settings_request_notif_button")
+                                        ) {
+                                            Text("Solicitar permissão de notificações")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Security, contentDescription = null, tint = EmeraldSuccess)
+                                        Text("Auditoria de permissões & status R28", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    Text(
+                                        text = "✓ Sem MANAGE_EXTERNAL_STORAGE (usa SAF e Android Photo Picker)\n" +
+                                            "✓ CAMERA solicitada somente na Câmera OCR\n" +
+                                            "✓ 10 áreas principais e 39 abas internas implementadas nativamente\n" +
+                                            "• Observação transparente: o arquivo ZIP com os scripts Python da R28 não foi anexado no ambiente; todas as 39 abas foram construídas conforme especificação funcional.\n" +
+                                            "• OCR contínuo por sobreposição em outros apps (MediaProjection) e motores NDK como Ollama/llama.cpp seguem documentados como limitações nativas.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -71,4 +71,49 @@ class PtBrLanguageEngineTest {
         )
         assertEquals(paragraph, restored)
     }
+
+    @Test
+    fun `aplica glossario PT-BR respeitando idioma caseSensitive e protecao lockExactTerm`() {
+        val terms = listOf(
+            com.example.data.db.GlossaryTermEntity(
+                id = 1L,
+                sourceTerm = "Dark Moon",
+                targetPtBr = "Lua Sombria",
+                sourceLang = "en",
+                caseSensitive = true,
+                lockExactTerm = true
+            ),
+            com.example.data.db.GlossaryTermEntity(
+                id = 2L,
+                sourceTerm = "guildmaster",
+                targetPtBr = "Mestre da Guilda",
+                sourceLang = "en",
+                caseSensitive = false,
+                lockExactTerm = false
+            )
+        )
+
+        val direct = PtBrLanguageEngine.applyGlossaryRules(
+            text = "The Guildmaster visited Dark Moon yesterday.",
+            sourceLang = "en",
+            terms = terms
+        )
+        assertTrue(direct.contains("Mestre da Guilda"))
+        assertTrue(direct.contains("Dark Moon"))
+
+        val protected = PtBrLanguageEngine.protectGlossaryTerms(
+            paragraph = "The Guildmaster visited Dark Moon.",
+            sourceLang = "en",
+            terms = terms
+        )
+        assertFalse(protected.maskedText.contains("Dark Moon"))
+        assertFalse(protected.maskedText.contains("Guildmaster"))
+
+        val restored = PtBrLanguageEngine.restoreStructuredTokens(
+            protected.maskedText,
+            protected.placeholders
+        )
+        assertTrue(restored.contains("Mestre da Guilda"))
+        assertTrue(restored.contains("Dark Moon"))
+    }
 }

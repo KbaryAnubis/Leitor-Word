@@ -257,4 +257,61 @@ object PtBrLanguageEngine {
         if (text.isBlank()) return 0
         return text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
     }
+
+    /**
+     * Aplica termos de glossário PT-BR configurados pelo usuário com controle de maiúsculas/minúsculas
+     * e proteção de termos exatos (nomes próprios, técnicas, títulos).
+     */
+    fun applyGlossaryRules(
+        text: String,
+        sourceLang: String,
+        terms: List<com.example.data.db.GlossaryTermEntity>
+    ): String {
+        if (text.isBlank() || terms.isEmpty()) return text
+        var result = text
+        val applicable = terms
+            .filter { it.sourceTerm.isNotBlank() && (it.sourceLang == "ALL" || it.sourceLang.equals(sourceLang, ignoreCase = true)) }
+            .sortedByDescending { it.sourceTerm.length }
+
+        for (term in applicable) {
+            val replacement = if (term.lockExactTerm) term.sourceTerm else term.targetPtBr.ifBlank { term.sourceTerm }
+            val options = if (term.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+            val pattern = Regex("""(?<!\p{L})${Regex.escape(term.sourceTerm)}(?!\p{L})""", options)
+            result = pattern.replace(result, Regex.escapeReplacement(replacement))
+        }
+        return result
+    }
+
+    /**
+     * Mascara termos do glossário antes do ML Kit Translate para que nunca sejam distorcidos pelo tradutor,
+     * restaurando o equivalente PT-BR (ou o termo original travado) após a tradução.
+     */
+    fun protectGlossaryTerms(
+        paragraph: String,
+        sourceLang: String,
+        terms: List<com.example.data.db.GlossaryTermEntity>
+    ): ProtectedParagraph {
+        val base = protectStructuredTokens(paragraph)
+        if (terms.isEmpty()) return base
+        val placeholders = LinkedHashMap(base.placeholders)
+        var masked = base.maskedText
+        var gIdx = 0
+        val applicable = terms
+            .filter { it.sourceTerm.isNotBlank() && (it.sourceLang == "ALL" || it.sourceLang.equals(sourceLang, ignoreCase = true)) }
+            .sortedByDescending { it.sourceTerm.length }
+
+        for (term in applicable) {
+            val replacement = if (term.lockExactTerm) term.sourceTerm else term.targetPtBr.ifBlank { term.sourceTerm }
+            val options = if (term.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+            val pattern = Regex("""(?<!\p{L})${Regex.escape(term.sourceTerm)}(?!\p{L})""", options)
+            if (pattern.containsMatchIn(masked)) {
+                val key = "LWGLOSS${gIdx}X"
+                placeholders[key] = replacement
+                gIdx++
+                masked = pattern.replace(masked, key)
+            }
+        }
+        return ProtectedParagraph(maskedText = masked, placeholders = placeholders)
+    }
 }
+

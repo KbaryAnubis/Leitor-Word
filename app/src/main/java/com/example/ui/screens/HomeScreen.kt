@@ -159,11 +159,34 @@ fun HomeScreen(
                         QuickActionTile(
                             icon = Icons.Default.Language,
                             title = "Capturar site",
-                            subtitle = "Páginas públicas autorizadas",
+                            subtitle = "5 abas • páginas públicas",
                             onClick = { onNavigate(Routes.WEB_CAPTURE) },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("home_quick_web")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        QuickActionTile(
+                            icon = Icons.Default.NightlightRound,
+                            title = "Estúdio Dark Moon",
+                            subtitle = "7 abas • capa PNG e coleções",
+                            onClick = { onNavigate(Routes.DARK_MOON) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_quick_dark_moon")
+                        )
+                        QuickActionTile(
+                            icon = Icons.Default.CloudDownload,
+                            title = "Fila e Backups",
+                            subtitle = "5 abas • SHA-256 e auditoria",
+                            onClick = { onNavigate(Routes.PROCESSING) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_quick_processing")
                         )
                     }
                 }

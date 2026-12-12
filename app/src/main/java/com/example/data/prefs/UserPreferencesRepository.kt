@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.DarkMoonPreset
@@ -26,7 +27,10 @@ data class UserPreferences(
     val readerMonospaceMode: Boolean = false,
     val preserveOriginalAlways: Boolean = true,
     val wifiOnlyModelDownload: Boolean = false,
-    val docxLosslessMaxCompression: Boolean = true
+    val docxLosslessMaxCompression: Boolean = true,
+    val webUserAgent: String = "LeitorWord-Android/4.0 (PublicAuthorizedReader)",
+    val webTimeoutSeconds: Int = 20,
+    val webFollowRedirects: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -42,6 +46,9 @@ class UserPreferencesRepository(private val context: Context) {
         val PRESERVE_ORIGINAL = booleanPreferencesKey("preserve_original")
         val WIFI_ONLY_MODELS = booleanPreferencesKey("wifi_only_models")
         val DOCX_MAX_COMPRESSION = booleanPreferencesKey("docx_max_compression")
+        val WEB_USER_AGENT = stringPreferencesKey("web_user_agent")
+        val WEB_TIMEOUT_SECONDS = intPreferencesKey("web_timeout_seconds")
+        val WEB_FOLLOW_REDIRECTS = booleanPreferencesKey("web_follow_redirects")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.leitorWordDataStore.data.map { prefs ->
@@ -58,7 +65,11 @@ class UserPreferencesRepository(private val context: Context) {
             readerMonospaceMode = prefs[Keys.READER_MONOSPACE] ?: false,
             preserveOriginalAlways = prefs[Keys.PRESERVE_ORIGINAL] ?: true,
             wifiOnlyModelDownload = prefs[Keys.WIFI_ONLY_MODELS] ?: false,
-            docxLosslessMaxCompression = prefs[Keys.DOCX_MAX_COMPRESSION] ?: true
+            docxLosslessMaxCompression = prefs[Keys.DOCX_MAX_COMPRESSION] ?: true,
+            webUserAgent = prefs[Keys.WEB_USER_AGENT]
+                ?: "LeitorWord-Android/4.0 (PublicAuthorizedReader)",
+            webTimeoutSeconds = (prefs[Keys.WEB_TIMEOUT_SECONDS] ?: 20).coerceIn(5, 60),
+            webFollowRedirects = prefs[Keys.WEB_FOLLOW_REDIRECTS] ?: true
         )
     }
 
@@ -97,4 +108,19 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDocxLosslessMaxCompression(enabled: Boolean) {
         context.leitorWordDataStore.edit { it[Keys.DOCX_MAX_COMPRESSION] = enabled }
     }
+
+    suspend fun setWebUserAgent(ua: String) {
+        context.leitorWordDataStore.edit {
+            it[Keys.WEB_USER_AGENT] = ua.trim().ifBlank { "LeitorWord-Android/4.0 (PublicAuthorizedReader)" }
+        }
+    }
+
+    suspend fun setWebTimeoutSeconds(seconds: Int) {
+        context.leitorWordDataStore.edit { it[Keys.WEB_TIMEOUT_SECONDS] = seconds.coerceIn(5, 60) }
+    }
+
+    suspend fun setWebFollowRedirects(enabled: Boolean) {
+        context.leitorWordDataStore.edit { it[Keys.WEB_FOLLOW_REDIRECTS] = enabled }
+    }
 }
+

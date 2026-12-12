@@ -104,10 +104,57 @@ data class DocxExportReport(
     val imageCount: Int,
     val rawBytes: Long,
     val compressedBytes: Long,
-    val losslessMaxCompression: Boolean
+    val losslessMaxCompression: Boolean,
+    val verifiedOoxml: Boolean = true,
+    val verificationNote: String = "Estrutura OOXML validada ([Content_Types].xml e word/document.xml)."
 ) {
     val compressionPercent: Int
         get() = if (rawBytes > 0L) {
             (((rawBytes - compressedBytes).coerceAtLeast(0L) * 100) / rawBytes).toInt()
         } else 0
 }
+
+data class DocxFormattingConfig(
+    val fontFamily: String = "Calibri",
+    val fontSizePt: Int = 11,
+    val lineSpacingMultiplier: Float = 1.15f,
+    val marginPreset: String = "NORMAL", // NORMAL, ESTREITA, LARGA
+    val headingColorHex: String = "3C1E70",
+    val includeTitlePage: Boolean = false
+)
+
+data class ArchiveCompressionReport(
+    val outputName: String,
+    val originalBytes: Long,
+    val compressedBytes: Long,
+    val entryCount: Int,
+    val validArchive: Boolean,
+    val detail: String
+) {
+    val savedPercent: Int
+        get() = if (originalBytes > 0L) {
+            (((originalBytes - compressedBytes).coerceAtLeast(0L) * 100) / originalBytes).toInt()
+        } else 0
+}
+
+@JsonClass(generateAdapter = true)
+data class WebChapterLink(
+    val title: String,
+    val url: String,
+    val selected: Boolean = true
+)
+
+@JsonClass(generateAdapter = true)
+data class DarkMoonChapter(
+    val id: String,
+    val title: String,
+    val content: String = "",
+    val status: String = "RASCUNHO" // RASCUNHO, CAPTURADO, REVISADO, TRADUZIDO, FINALIZADO
+)
+
+data class DiagnosticCheckItem(
+    val name: String,
+    val passed: Boolean,
+    val detail: String
+)
+

@@ -100,8 +100,18 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
     val ocrState by viewModel.ocrState.collectAsStateWithLifecycle()
     val translatorState by viewModel.translatorState.collectAsStateWithLifecycle()
     val webCaptureState by viewModel.webCaptureState.collectAsStateWithLifecycle()
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
     val recoverState by viewModel.recoverState.collectAsStateWithLifecycle()
-    val lastExportReport by viewModel.lastExportReport.collectAsStateWithLifecycle()
+    val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+    val exportDocxState by viewModel.exportDocxState.collectAsStateWithLifecycle()
+    val darkMoonState by viewModel.darkMoon.state.collectAsStateWithLifecycle()
+    val processingState by viewModel.processingState.collectAsStateWithLifecycle()
+    val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
+    val glossaryTerms by viewModel.glossaryTerms.collectAsStateWithLifecycle()
+    val recentSnapshots by viewModel.recentSnapshots.collectAsStateWithLifecycle()
+    val webIndices by viewModel.webIndices.collectAsStateWithLifecycle()
+    val darkMoonWorks by viewModel.darkMoonWorks.collectAsStateWithLifecycle()
+    val darkMoonAudits by viewModel.darkMoonAudits.collectAsStateWithLifecycle()
     val lastBackupVerification by viewModel.lastBackupVerification.collectAsStateWithLifecycle()
     val translationCacheCount by viewModel.translationCacheCount.collectAsStateWithLifecycle()
     val tempCacheSizeBytes by viewModel.tempCacheSizeBytes.collectAsStateWithLifecycle()
@@ -269,8 +279,10 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
                                 state = translatorState,
                                 documents = documents,
                                 allJobs = allJobs,
+                                glossaryTerms = glossaryTerms,
                                 translationCacheCount = translationCacheCount,
                                 wifiOnlyDownload = prefs.wifiOnlyModelDownload,
+                                onSelectTab = viewModel::setTranslatorTab,
                                 onSetWifiOnly = viewModel::setWifiOnlyModelDownload,
                                 onSelectSourceLang = viewModel::setTranslatorSourceLang,
                                 onUpdateInputText = viewModel::setTranslatorInputText,
@@ -282,16 +294,36 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
                                 onEnqueueDocTranslation = viewModel::enqueueDocumentTranslation,
                                 onResumeJob = viewModel::resumeJob,
                                 onClearTranslationCache = viewModel::clearTranslationCache,
-                                onRefreshModels = viewModel::refreshTranslationModels
+                                onRefreshModels = viewModel::refreshTranslationModels,
+                                onSetCompareMode = viewModel::setTranslatorCompareMode,
+                                onSaveQuickTranslation = viewModel::saveQuickTranslationToLibrary,
+                                onUpdateGlossaryDraft = viewModel::updateGlossaryDraft,
+                                onAddGlossaryTerm = viewModel::addGlossaryTerm,
+                                onDeleteGlossaryTerm = viewModel::deleteGlossaryTerm
                             )
                         }
 
                         composable(Routes.WEB_CAPTURE) {
                             WebCaptureScreen(
                                 state = webCaptureState,
+                                savedIndices = webIndices,
+                                languages = translatorState.languages,
+                                preferences = prefs,
+                                onSelectTab = viewModel::setWebCaptureTab,
                                 onUpdateUrl = viewModel::updateWebUrl,
+                                onUpdateBookTitle = viewModel::updateWebBookTitle,
                                 onCapture = viewModel::capturePublicWebsite,
+                                onToggleChapterLink = viewModel::toggleWebChapterLink,
+                                onCaptureSelectedChapters = viewModel::captureSelectedWebChapters,
+                                onSaveIndex = viewModel::saveCurrentWebIndex,
+                                onLoadIndex = viewModel::loadWebIndex,
+                                onDeleteIndex = viewModel::deleteWebIndex,
+                                onUpdateOptions = viewModel::updateWebCaptureOptions,
                                 onSaveToLibrary = viewModel::saveCapturedWebsiteToLibrary,
+                                onExportDocx = viewModel::exportCapturedToDocx,
+                                onSetUserAgent = viewModel::setWebUserAgent,
+                                onSetTimeout = viewModel::setWebTimeoutSeconds,
+                                onSetFollowRedirects = viewModel::setWebFollowRedirects,
                                 onOpenReader = { navigateTopLevel(Routes.READER) },
                                 onBack = { navController.popBackStack() }
                             )
@@ -299,7 +331,11 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
 
                         composable(Routes.IMPORT_BOOKS) {
                             ImportBooksScreen(
+                                state = importState,
                                 totalDocuments = documents.size,
+                                languages = translatorState.languages,
+                                onSelectTab = viewModel::setImportTab,
+                                onUpdateState = viewModel::updateImportState,
                                 onImportUris = { uris -> viewModel.importSingleOrMultipleUris(uris) },
                                 onImportPdfPageRange = { uri, start, end ->
                                     viewModel.importSinglePdfWithPageRange(uri, start, end)
@@ -316,21 +352,36 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
                             RecoverFixScreen(
                                 state = recoverState,
                                 documents = documents,
+                                snapshots = recentSnapshots,
+                                onSelectTab = viewModel::setRecoverTab,
                                 onSelectDocument = viewModel::loadDocumentForRecovery,
                                 onUpdateRawText = viewModel::updateRecoverRawText,
+                                onUpdateOptions = viewModel::updateRecoverOptions,
                                 onRunRecovery = viewModel::runPtBrRecovery,
                                 onResolveCase = viewModel::resolveDoubtfulCase,
                                 onSaveResult = viewModel::saveRecoveryResultToDocument,
+                                onRestoreSnapshot = viewModel::restoreDocumentSnapshot,
                                 onBack = { navController.popBackStack() }
                             )
                         }
 
                         composable(Routes.LIBRARY) {
                             LibraryScreen(
+                                state = libraryState,
                                 documents = documents,
-                                onOpenDocument = { id ->
+                                decodeBlocks = viewModel::decodeBlocks,
+                                onSelectTab = viewModel::setLibraryTab,
+                                onUpdateFilters = viewModel::updateLibraryFilters,
+                                onSelectBook = viewModel::selectLibraryBook,
+                                onUpdateEditFields = viewModel::updateLibraryEditFields,
+                                onSaveEdits = viewModel::saveLibraryBookEdits,
+                                onOpenInReader = { id ->
                                     viewModel.selectDocument(id)
                                     navigateTopLevel(Routes.READER)
+                                },
+                                onSendToDarkMoon = { doc ->
+                                    viewModel.darkMoon.importDocumentAsWork(doc)
+                                    navController.navigate(Routes.DARK_MOON) { launchSingleTop = true }
                                 },
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onDeleteDocument = viewModel::deleteDocument,
@@ -341,13 +392,17 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
 
                         composable(Routes.EXPORT_DOCX) {
                             ExportDocxScreen(
+                                state = exportDocxState,
                                 documents = documents,
                                 selectedDocument = selectedDocument,
                                 losslessMaxCompression = prefs.docxLosslessMaxCompression,
-                                lastReport = lastExportReport,
+                                onSelectTab = viewModel::setExportDocxTab,
+                                onUpdateState = viewModel::updateExportDocxState,
                                 onSelectDocument = viewModel::selectDocument,
                                 onSetLosslessMax = viewModel::setDocxLosslessMaxCompression,
                                 onExportDocx = viewModel::exportDocumentToDocx,
+                                onPickCompressSource = viewModel::setPendingCompressSource,
+                                onCompressToDestination = viewModel::recompressArchiveToDestination,
                                 onImportClick = { navController.navigate(Routes.IMPORT_BOOKS) { launchSingleTop = true } },
                                 onBack = { navController.popBackStack() }
                             )
@@ -355,7 +410,33 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
 
                         composable(Routes.DARK_MOON) {
                             DarkMoonScreen(
+                                state = darkMoonState,
+                                works = darkMoonWorks,
+                                libraryDocuments = documents,
                                 preferences = prefs,
+                                docxFormatting = exportDocxState.formatting,
+                                onSelectTab = viewModel.darkMoon::setTab,
+                                onSearchQueryChange = viewModel.darkMoon::setSearchQuery,
+                                onSelectCollectionFilter = viewModel.darkMoon::setCollectionFilter,
+                                onCreateWork = viewModel.darkMoon::createNewWork,
+                                onImportFromLibrary = viewModel.darkMoon::importDocumentAsWork,
+                                onSelectWork = viewModel.darkMoon::selectWork,
+                                onDeleteWork = viewModel.darkMoon::deleteWork,
+                                onSetCoverStyle = viewModel.darkMoon::setCoverStyle,
+                                onGenerateCoverPng = viewModel.darkMoon::generateCoverPng,
+                                onImportCoverFromGallery = viewModel.darkMoon::importCoverFromGallery,
+                                onExportCoverPng = viewModel.darkMoon::exportCoverPng,
+                                onUpdateMetadataFields = viewModel.darkMoon::updateMetadataFields,
+                                onSaveMetadata = viewModel.darkMoon::saveWorkMetadata,
+                                onNewChapterTitleChange = viewModel.darkMoon::setNewChapterTitle,
+                                onNewChapterContentChange = viewModel.darkMoon::setNewChapterContent,
+                                onAddChapter = viewModel.darkMoon::addChapter,
+                                onUpdateChapterStatus = viewModel.darkMoon::updateChapterStatus,
+                                onMoveChapter = viewModel.darkMoon::moveChapter,
+                                onDeleteChapter = viewModel.darkMoon::deleteChapter,
+                                onSetDocxOptions = viewModel.darkMoon::setDocxOptions,
+                                onExportWorkDocx = viewModel.darkMoon::exportWorkDocx,
+                                onExportWorkFile = viewModel.darkMoon::exportWorkFile,
                                 onSetDarkMoonEnabled = viewModel::setDarkMoonEnabled,
                                 onSetPreset = viewModel::setDarkMoonPreset,
                                 onSetScreenDim = viewModel::setScreenDimAmount,
@@ -369,15 +450,26 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
 
                         composable(Routes.PROCESSING) {
                             ProcessingScreen(
+                                state = processingState,
                                 jobs = allJobs,
+                                documents = documents,
+                                backupRecords = backups,
+                                lastBackupVerification = lastBackupVerification,
+                                darkMoonAudits = darkMoonAudits,
+                                onSelectTab = viewModel::setProcessingTab,
                                 onPause = viewModel::pauseJob,
                                 onResume = viewModel::resumeJob,
                                 onCancel = viewModel::cancelJob,
+                                onMoveJob = viewModel::moveJobInQueue,
+                                onEnqueueDocTranslation = viewModel::enqueueDocumentTranslation,
                                 onOpenResultDocument = { docId ->
                                     viewModel.selectDocument(docId)
                                     navigateTopLevel(Routes.READER)
                                 },
                                 onClearFinished = viewModel::clearFinishedJobs,
+                                onExportBackup = viewModel::exportVerifiedBackup,
+                                onRestoreBackup = viewModel::restoreVerifiedBackup,
+                                onClearDarkMoonAudits = viewModel::clearDarkMoonAudits,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -385,14 +477,26 @@ fun LeitorWordApp(viewModel: LeitorWordViewModel) {
                         composable(Routes.SETTINGS) {
                             LaunchedEffect(Unit) { viewModel.refreshTempCacheSize() }
                             SettingsScreen(
+                                state = settingsState,
+                                preferences = prefs,
+                                documentsCount = documents.size,
+                                glossaryCount = glossaryTerms.size,
+                                snapshotsCount = recentSnapshots.size,
+                                darkMoonWorksCount = darkMoonWorks.size,
                                 backupRecords = backups,
                                 lastBackupVerification = lastBackupVerification,
                                 tempCacheSizeBytes = tempCacheSizeBytes,
                                 translationCacheCount = translationCacheCount,
+                                onSelectTab = viewModel::setSettingsTab,
+                                onSetWebUserAgent = viewModel::setWebUserAgent,
+                                onSetWebTimeout = viewModel::setWebTimeoutSeconds,
+                                onSetWebFollowRedirects = viewModel::setWebFollowRedirects,
+                                onSetWifiOnlyDownload = viewModel::setWifiOnlyModelDownload,
                                 onExportBackup = viewModel::exportVerifiedBackup,
                                 onRestoreBackup = viewModel::restoreVerifiedBackup,
                                 onClearTempFiles = viewModel::clearTemporaryFilesSafely,
                                 onClearTranslationCache = viewModel::clearTranslationCache,
+                                onRunDiagnostics = viewModel::runSelfDiagnostics,
                                 onBack = { navController.popBackStack() }
                             )
                         }

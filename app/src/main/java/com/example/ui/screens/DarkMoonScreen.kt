@@ -1,45 +1,83 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.R
+import com.example.data.db.DarkMoonWorkEntity
+import com.example.data.db.DocumentEntity
 import com.example.data.model.DarkMoonPreset
+import com.example.data.model.DocxFormattingConfig
 import com.example.data.prefs.UserPreferences
 import com.example.ui.components.AdaptivePageContainer
+import com.example.ui.components.LeitorWordScrollableTabs
 import com.example.ui.components.SectionHeader
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.viewmodel.DarkMoonUiState
+
+private val DARK_MOON_TABS = listOf(
+    "Pesquisa",
+    "Capa PNG",
+    "Informações",
+    "Capítulos/status",
+    "DOCX",
+    "Gerar arquivos",
+    "Coleção"
+)
 
 @Composable
 fun DarkMoonScreen(
+    state: DarkMoonUiState,
+    works: List<DarkMoonWorkEntity>,
+    libraryDocuments: List<DocumentEntity>,
     preferences: UserPreferences,
+    docxFormatting: DocxFormattingConfig,
+    onSelectTab: (Int) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectCollectionFilter: (String) -> Unit,
+    onCreateWork: (String, String, String) -> Unit,
+    onImportFromLibrary: (DocumentEntity) -> Unit,
+    onSelectWork: (DarkMoonWorkEntity) -> Unit,
+    onDeleteWork: (Long) -> Unit,
+    onSetCoverStyle: (String) -> Unit,
+    onGenerateCoverPng: () -> Unit,
+    onImportCoverFromGallery: (Uri) -> Unit,
+    onExportCoverPng: (Uri) -> Unit,
+    onUpdateMetadataFields: (
+        title: String?, author: String?, collection: String?, status: String?,
+        language: String?, genre: String?, tags: String?, synopsis: String?,
+        sourceUrl: String?, notes: String?
+    ) -> Unit,
+    onSaveMetadata: () -> Unit,
+    onNewChapterTitleChange: (String) -> Unit,
+    onNewChapterContentChange: (String) -> Unit,
+    onAddChapter: () -> Unit,
+    onUpdateChapterStatus: (String, String) -> Unit,
+    onMoveChapter: (String, Boolean) -> Unit,
+    onDeleteChapter: (String) -> Unit,
+    onSetDocxOptions: (Boolean, Boolean) -> Unit,
+    onExportWorkDocx: (Uri, DocxFormattingConfig) -> Unit,
+    onExportWorkFile: (String, Uri) -> Unit,
     onSetDarkMoonEnabled: (Boolean) -> Unit,
     onSetPreset: (DarkMoonPreset) -> Unit,
     onSetScreenDim: (Float) -> Unit,
@@ -49,224 +87,177 @@ fun DarkMoonScreen(
     onSetMonospace: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    var pendingFileFormat by remember { mutableStateOf("TXT") }
+
+    val safeFileBase = remember(state.editTitle) {
+        state.editTitle.ifBlank { "obra_dark_moon" }
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .take(40)
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onImportCoverFromGallery(uri)
+    }
+
+    val exportCoverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) onExportCoverPng(uri)
+    }
+
+    val exportDocxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+    ) { uri ->
+        if (uri != null) onExportWorkDocx(uri, docxFormatting)
+    }
+
+    val exportTxtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) onExportWorkFile(pendingFileFormat, uri)
+    }
+
+    val exportHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        if (uri != null) onExportWorkFile("HTML", uri)
+    }
+
+    val exportZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) onExportWorkFile("ZIP", uri)
+    }
+
     AdaptivePageContainer {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("dark_moon_screen"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .testTag("dark_moon_screen")
         ) {
-            item {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 SectionHeader(
                     title = "Dark Moon",
-                    subtitle = "Conforto visual noturno, presets OLED e tipografia de leitura",
+                    subtitle = "Estúdio completo (7 abas): catálogo, capa PNG, capítulos, DOCX, arquivos, coleções e conforto OLED",
                     onBack = onBack
                 )
             }
 
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_dark_moon_banner_1797107819315),
-                            contentDescription = "Banner Dark Moon",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Row(
+            LeitorWordScrollableTabs(
+                tabs = DARK_MOON_TABS,
+                selectedIndex = state.selectedTab,
+                onSelectTab = onSelectTab,
+                testTagPrefix = "dark_moon"
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (state.lastActionStatus.isNotBlank()) {
+                    item {
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Ativar modo Dark Moon",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Aplica paleta ultraescura e filtros de conforto em todo o leitor",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = preferences.darkMoonEnabled,
-                                onCheckedChange = onSetDarkMoonEnabled,
-                                modifier = Modifier.testTag("dark_moon_master_switch")
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Paleta noturna",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        DarkMoonPreset.entries.forEach { preset ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSetDarkMoonEnabled(true)
-                                        onSetPreset(preset)
-                                    }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("dark_moon_preset_${preset.name.lowercase()}"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = preferences.darkMoonPreset == preset,
-                                    onClick = {
-                                        onSetDarkMoonEnabled(true)
-                                        onSetPreset(preset)
-                                    }
-                                )
-                                Column(modifier = Modifier.padding(start = 8.dp)) {
-                                    Text(
-                                        text = preset.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = preset.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Filtros e conforto de leitura",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        Text(
-                            text = "Atenuação extra de brilho: ${(preferences.screenDimAmount * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Slider(
-                            value = preferences.screenDimAmount,
-                            onValueChange = onSetScreenDim,
-                            valueRange = 0f..0.45f
-                        )
-
-                        Text(
-                            text = "Filtro quente noturno (redução de luz azul): ${(preferences.warmFilterAmount * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Slider(
-                            value = preferences.warmFilterAmount,
-                            onValueChange = onSetWarmFilter,
-                            valueRange = 0f..0.35f
-                        )
-
-                        Text(
-                            text = "Tamanho da fonte no Leitor: ${preferences.readerFontSizeSp.toInt()} sp",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Slider(
-                            value = preferences.readerFontSizeSp,
-                            onValueChange = onSetFontSize,
-                            valueRange = 13f..28f
-                        )
-
-                        Text(
-                            text = "Espaçamento entre linhas: ${"%.1f".format(preferences.readerLineHeightMultiplier)}x",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Slider(
-                            value = preferences.readerLineHeightMultiplier,
-                            onValueChange = onSetLineHeight,
-                            valueRange = 1.2f..2.2f
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "Fonte monoespaçada (inspeção técnica)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Switch(
-                                checked = preferences.readerMonospaceMode,
-                                onCheckedChange = onSetMonospace
+                                text = state.lastActionStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }
                 }
-            }
 
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Pré-visualização de leitura",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                item {
+                    when (state.selectedTab) {
+                        0 -> DarkMoonSearchTab(
+                            state = state,
+                            works = works,
+                            libraryDocuments = libraryDocuments,
+                            onSearchQueryChange = onSearchQueryChange,
+                            onCreateWork = onCreateWork,
+                            onImportFromLibrary = onImportFromLibrary,
+                            onSelectWork = onSelectWork,
+                            onDeleteWork = onDeleteWork,
+                            onJumpToInfo = { onSelectTab(2) }
                         )
-                        Text(
-                            text = "O modo Dark Moon reduz o ofuscamento durante longas sessões de leitura, revisão PT-BR e conferência de textos digitalizados, preservando o contraste confortável.",
-                            fontFamily = if (preferences.readerMonospaceMode) JetBrainsMonoFontFamily else PlusJakartaFontFamily,
-                            fontSize = preferences.readerFontSizeSp.sp,
-                            lineHeight = (preferences.readerFontSizeSp * preferences.readerLineHeightMultiplier).sp,
-                            color = MaterialTheme.colorScheme.onBackground
+
+                        1 -> DarkMoonCoverPngTab(
+                            state = state,
+                            onSetCoverStyle = onSetCoverStyle,
+                            onGenerateCoverPng = onGenerateCoverPng,
+                            onLaunchPhotoPicker = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onLaunchExportCoverPng = {
+                                exportCoverLauncher.launch("${safeFileBase}_capa.png")
+                            }
+                        )
+
+                        2 -> DarkMoonInfoTab(
+                            state = state,
+                            preferences = preferences,
+                            onUpdateFields = onUpdateMetadataFields,
+                            onSaveMetadata = onSaveMetadata,
+                            onSetDarkMoonEnabled = onSetDarkMoonEnabled,
+                            onSetPreset = onSetPreset,
+                            onSetScreenDim = onSetScreenDim,
+                            onSetWarmFilter = onSetWarmFilter,
+                            onSetFontSize = onSetFontSize,
+                            onSetLineHeight = onSetLineHeight,
+                            onSetMonospace = onSetMonospace
+                        )
+
+                        3 -> DarkMoonChaptersTab(
+                            state = state,
+                            onNewChapterTitleChange = onNewChapterTitleChange,
+                            onNewChapterContentChange = onNewChapterContentChange,
+                            onAddChapter = onAddChapter,
+                            onUpdateChapterStatus = onUpdateChapterStatus,
+                            onMoveChapter = onMoveChapter,
+                            onDeleteChapter = onDeleteChapter
+                        )
+
+                        4 -> DarkMoonDocxTab(
+                            state = state,
+                            onSetDocxOptions = onSetDocxOptions,
+                            onLaunchExportDocx = {
+                                exportDocxLauncher.launch("${safeFileBase}_darkmoon.docx")
+                            }
+                        )
+
+                        5 -> DarkMoonGenerateFilesTab(
+                            state = state,
+                            onExportFormat = { fmt ->
+                                pendingFileFormat = fmt
+                                when (fmt) {
+                                    "TXT" -> exportTxtLauncher.launch("${safeFileBase}.txt")
+                                    "MD" -> exportTxtLauncher.launch("${safeFileBase}.md")
+                                    "HTML" -> exportHtmlLauncher.launch("${safeFileBase}.html")
+                                    else -> exportZipLauncher.launch("${safeFileBase}_pacote_darkmoon.zip")
+                                }
+                            }
+                        )
+
+                        else -> DarkMoonCollectionTab(
+                            state = state,
+                            works = works,
+                            onSelectCollectionFilter = onSelectCollectionFilter,
+                            onOpenWork = { work ->
+                                onSelectWork(work)
+                                onSelectTab(2)
+                            }
                         )
                     }
                 }
