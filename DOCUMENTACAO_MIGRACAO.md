@@ -1,15 +1,23 @@
 # LeitorWord 4.0 — Matriz de Equivalência e Migração Nativa Android (10 Áreas / 39 Abas)
 
-> **Nota de Transparência sobre o ZIP Python da Revisão 28:**  
-> Verificado integralmente o workspace atual: **o arquivo ZIP com os scripts Python originais da R28 (`app.py`, `extended_ui.py`, `darkmoon_ui.py`, `engine.py`, `pipeline.py`, etc.) não foi anexado no ambiente do Google AI Studio** — apenas o PNG do ícone oficial (`ic_leitorword_official.png`) está presente. Portanto, a sincronização das **10 áreas principais e 39 abas internas** foi implementada integralmente com base na especificação estrutural e funcional fornecida, preservando 100% do código Android, banco Room (migração não-destrutiva `v1 → v2 → v3`), ícone oficial, navegação inferior fixa acima dos botões do sistema e políticas de privacidade/PT-BR. Caso os arquivos `.py` da R28 sejam enviados em uma próxima interação, qualquer ajuste fino de campo ou regra específica poderá ser auditado diretamente linha a linha.
+> **Nota de Transparência sobre o ZIP Python da Revisão 28 (SEM declaração indevida de equivalência completa):**  
+> Verificado integralmente o workspace, `public/`, `/tmp` e artefatos da sessão: **o arquivo ZIP original do LeitorWord 4.0 R28 para Windows (`app.py`, `extended_ui.py`, `darkmoon_ui.py`, `engine.py`, `pipeline.py`, etc.) não chegou anexado a este ambiente** (apenas o PNG do ícone oficial está presente). **Portanto, NÃO declaramos equivalência campo a campo completa com o Windows** até que o ZIP ou os arquivos `.py` sejam efetivamente enviados ao projeto para comparação direta linha a linha.
+>
+> **Atualização de Versão e Assinatura (APK compatível com upgrade sem perda de dados):**
+> - `applicationId`: `com.aistudio.leitorword.qrxvkt` (preservado)
+> - `versionCode`: incrementado de `1` para `2` (`versionName = "4.0.28.2"`)
+> - `signingConfigs`: preservada exatamente a mesma configuração/keystore do APK anterior
+> - **Testes automatizados executados e aprovados nesta build (`./gradlew :app:testDebugUnitTest`):**
+>   - `LeitorWordNavigationAndTabsTest` (Robolectric + Compose UI): navegação pela barra inferior, `MoreBottomSheet`, todas as **10 áreas e 39 abas internas** (incluindo criação de obra e todas as 7 abas + switch OLED do **Dark Moon**), `Leitor` e `OCR`.
+>   - `LeitorWordDatabaseMigrationTest` (Robolectric + Room/SQLite real): validação real de atualização `v1 → v3` e `v2 → v3` preservando documentos, jobs, checkpoints, backups e cache de tradução com zero perda de dados.
+>   - `PtBrLanguageEngineTest` e `DocxAndBackupEnginesTest`: regras PT-BR, glossário/proteção de termos, DOCX OOXML customizado, recompressor lossless DEFLATE nível 9, pacote ZIP Dark Moon + SHA-256 e verificação de backup SHA-256.
 
 ---
 
-## 1. Matriz Completa das 10 Áreas Principais e 39 Abas Internas (+ Leitor e OCR Android)
+## 1. Matriz das 10 Áreas Principais e 39 Abas Internas (+ Leitor e OCR Android)
 
 Legenda de status honesto:
-- **Implementada e testada (JVM):** motor/lógica validados por testes unitários JUnit + compilação APK limpa.
-- **Implementada (compilada; pendente validação em dispositivo físico):** UI Compose + persistência Room v3/SAF/DataStore compiladas e conectadas, porém sem emulador/ADB disponível neste container de nuvem.
+- **Implementada e testada (JVM + Robolectric UI/Room):** navegação/abas e/ou lógica + migração validadas por testes automatizados; auditoria campo a campo contra os `.py` da R28 pendente do envio do ZIP original, e validação em celular físico pendente fora do container em nuvem.
 - **Limitação técnica documentada:** recurso que depende de hardware/NDK/política Android específica.
 
 | # | Área Principal | Aba Interna | Arquivo(s) Kotlin | Status Honesto |

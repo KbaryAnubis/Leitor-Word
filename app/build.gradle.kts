@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.leitorword.qrxvkt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "4.0.28"
+    versionCode = 2
+    versionName = "4.0.28.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -63,7 +63,21 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        val localRoboRepo = file("/home/appuser/.m2/repository")
+        if (localRoboRepo.exists()) {
+          it.systemProperty("robolectric.offline", "true")
+          it.systemProperty(
+            "robolectric.dependency.dir",
+            "${localRoboRepo.absolutePath}/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+          )
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
